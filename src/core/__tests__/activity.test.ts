@@ -146,3 +146,29 @@ describe('listening and the streak', () => {
     expect(days.get('2026-11-26')!.activeMs).toBe(0)
   })
 })
+
+describe('lesson days and the streak', () => {
+  it('counts a day with an imported lesson even without practice', async () => {
+    const { addLesson, addToDay } = await import('../../db')
+    const d = new SaathiDB('t-lesson-day')
+    await addToDay(d, '2026-11-30', { activeMs: 20 * 60_000 }, 15 * 60_000)
+    await addLesson(d, {
+      id: 'lesson:x',
+      title: 'Lesson',
+      fileName: 'x.pptx',
+      importedAt: new Date(2026, 11, 1, 19),
+      sentenceIds: [],
+      questions: [],
+    })
+    // Practice later the same day keeps the lesson mark.
+    await addToDay(d, '2026-12-01', { answers: 1 }, 15 * 60_000)
+    const days = new Map((await d.days.toArray()).map((r) => [r.date, r]))
+    expect(days.get('2026-12-01')!.lesson).toBe(true)
+    expect(currentStreak(days, new Date(2026, 11, 1, 21), 15 * 60_000)).toBe(2)
+    expect(bestStreak(days, 15 * 60_000)).toBe(2)
+    // Marking again (on every launch) changes nothing.
+    const { markLessonDays } = await import('../../db')
+    await markLessonDays(d, [new Date(2026, 11, 1, 8)])
+    expect((await d.days.get('2026-12-01'))!.answers).toBe(1)
+  })
+})
