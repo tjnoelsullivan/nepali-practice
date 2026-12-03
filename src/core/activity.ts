@@ -59,6 +59,8 @@ export type DayRecord = {
   goalMs?: number
   /** Time spent on Listen episodes. Counts toward the daily goal and streak, not toward active minutes. */
   listenMs?: number
+  /** A new tutor lesson was imported that day. A lesson day always counts toward the streak. */
+  lesson?: boolean
 }
 
 /** Time that counts toward the daily goal: practice plus listening. */
@@ -71,9 +73,9 @@ export function dayPracticed(r: DayRecord | undefined): boolean {
   return !!r && (r.answers > 0 || r.activeMs >= 60_000)
 }
 
-/** A day counts toward the streak only if the daily goal was met. */
+/** A day counts toward the streak if the daily goal was met, or a new tutor lesson was imported. */
 export function goalMet(r: DayRecord | undefined, goalMs: number): boolean {
-  return !!r && goalProgressMs(r) >= (r.goalMs ?? goalMs)
+  return !!r && (!!r.lesson || goalProgressMs(r) >= (r.goalMs ?? goalMs))
 }
 
 /**
@@ -83,7 +85,7 @@ export function goalMet(r: DayRecord | undefined, goalMs: number): boolean {
 export function currentStreak(days: Map<string, DayRecord>, today: Date, goalMs: number): number {
   const t = days.get(dayKey(today))
   // Today is judged against the current goal, even if it was changed during the day.
-  let d = t && goalProgressMs(t) >= goalMs ? today : addDays(today, -1)
+  let d = t && (t.lesson || goalProgressMs(t) >= goalMs) ? today : addDays(today, -1)
   let n = 0
   while (d === today || goalMet(days.get(dayKey(d)), goalMs)) {
     n++

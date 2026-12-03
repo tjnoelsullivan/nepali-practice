@@ -123,12 +123,26 @@ export async function addToDay(
       answers: cur.answers + (add.answers ?? 0),
       listenMs: (cur.listenMs ?? 0) + (add.listenMs ?? 0) || undefined,
       goalMs: goalMs ?? cur.goalMs,
+      lesson: cur.lesson,
     })
+  })
+}
+
+/** Mark the days lessons were imported, so they count toward the streak. Safe to run again. */
+export async function markLessonDays(d: SaathiDB, dates: Date[]) {
+  const keys = [...new Set(dates.map(dayKey))]
+  if (!keys.length) return
+  await d.transaction('rw', d.days, async () => {
+    for (const date of keys) {
+      const cur = (await d.days.get(date)) ?? { date, activeMs: 0, answers: 0 }
+      if (!cur.lesson) await d.days.put({ ...cur, lesson: true })
+    }
   })
 }
 
 export async function addLesson(d: SaathiDB, lesson: Lesson) {
   await d.lessons.put(lesson)
+  await markLessonDays(d, [lesson.importedAt])
 }
 
 const recordingBlobs = new Map<string, Blob>()

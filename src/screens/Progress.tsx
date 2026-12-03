@@ -22,7 +22,8 @@ export function Progress({ deck }: { deck: Deck }) {
   const weekMs = thisWeek.reduce((n, k) => n + ms(k), 0)
   const lastWeekMs = lastWeek.reduce((n, k) => n + ms(k), 0)
   const daysPracticed = thisWeek.filter((k) => dayPracticed(days.get(k))).length
-  const goalDays = week.filter((m) => m >= goal).length
+  const lessonDay = (i: number) => !!days.get(thisWeek[i])?.lesson
+  const goalDays = week.filter((m, i) => m >= goal || lessonDay(i)).length
   const scale = Math.max(goal, ...week) * 1.1
   const todayIdx = (now.getDay() + 6) % 7
   const streak = currentStreak(days, now, goal * 60_000)
@@ -51,7 +52,7 @@ export function Progress({ deck }: { deck: Deck }) {
             <div key={i} className={'bar-col' + (i === todayIdx ? ' today' : '')}>
               <div className="mins">{m >= 1 ? Math.floor(m) : ''}</div>
               <div className="bar-track">
-                <div className={'bar' + (m >= goal ? ' met' : '')} style={{ height: `${(m / scale) * 100}%` }} />
+                <div className={'bar' + (m >= goal || lessonDay(i) ? ' met' : '')} style={{ height: `${(m / scale) * 100}%` }} />
                 <div className="goal-line" style={{ top: `${(1 - goal / scale) * 100}%` }} />
               </div>
               <span>{DAYS[i]}</span>
@@ -64,7 +65,7 @@ export function Progress({ deck }: { deck: Deck }) {
         </p>
         <p className="muted small">
           Only active time counts: the clock stops 30 seconds after your last tap, word or sound. Your streak grows on
-          days you reach your goal.
+          days you reach your goal, and on days you import a new tutor lesson.
         </p>
       </section>
 

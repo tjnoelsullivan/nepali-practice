@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { db, type Lesson } from '../db'
+import { daysChanged } from '../core/tracker'
 import type { Deck } from '../hooks/useDeck'
 import { sentenceNepali } from '../core/types'
 import { buildDraft, requestLesson, saveLesson, type LessonDraft } from '../import/lesson'
@@ -61,6 +62,7 @@ export function LessonImport({ deck }: { deck: Deck }) {
     setState({ step: 'saving' })
     const added = await saveLesson(draft, chosen)
     await deck.refresh()
+    daysChanged()
     await loadLessons()
     setState({ step: 'done', added, title: draft.title })
   }
