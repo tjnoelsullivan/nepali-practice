@@ -30,6 +30,17 @@ Secrets (set in Vercel → project Settings → Environments → Production and 
 - `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`: Nepali voice (`/api/tts`) and speech recognition tokens (`/api/speech-token`)
 - `APP_ACCESS_CODE` (optional): when set, the app must send this code (entered once in Library → Settings)
 
+Daily progress email (Library → Daily email). Progress lives on the phone, so while the email is on the app
+syncs its daily totals to `/api/progress`; Vercel Cron calls `/api/report` at 12:00 and 02:00 UTC and it
+sends at the chosen time (morning recap of yesterday, or evening about today), once per day.
+
+- `KV_REST_API_URL`, `KV_REST_API_TOKEN`: added automatically by Vercel → Storage → Upstash Redis (free)
+- Sending, one of:
+  - `GMAIL_USER`, `GMAIL_APP_PASSWORD`: a Gmail address and an app password (Google account → Security → App passwords)
+  - `RESEND_API_KEY`, `REPORT_FROM`: Resend, with a domain verified there (`Saathi <saathi@yourdomain.com>`)
+- `CRON_SECRET` (optional): random letters and numbers; Vercel sends it with each cron call
+- `APP_ACCESS_CODE` must be set before a recipient can be saved
+
 ## Stages
 
 - [x] 0. App shell: install to home screen, offline, visual style, navigation

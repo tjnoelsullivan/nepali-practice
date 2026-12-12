@@ -17,12 +17,14 @@
     "dexie": "^4.4.7",
     "fflate": "^0.8.2",
     "microsoft-cognitiveservices-speech-sdk": "^1.53.0",
+    "nodemailer": "^10.6.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ts-fsrs": "^5.4.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

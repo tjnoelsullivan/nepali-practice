@@ -3,6 +3,7 @@ import { isKnown } from '../core/schedule'
 import { LessonImport } from '../components/LessonImport'
 import { Recordings } from '../components/Recordings'
 import { Backup, TutorCheck } from '../components/Safety'
+import { DailyEmail } from '../components/DailyEmail'
 import { VoiceSettings } from '../components/VoiceSettings'
 import { sentenceDevanagari, sentenceNepali } from '../core/types'
 import { speak, unlockAudio } from '../voice/tts'
@@ -77,6 +78,8 @@ export function Library({ deck }: { deck: Deck }) {
       <Backup />
 
       <VoiceSettings />
+
+      <DailyEmail />
 
       <p className="muted small center">Version 1.2 · Tap a sentence to hear it</p>
     </>
