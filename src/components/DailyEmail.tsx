@@ -3,7 +3,7 @@ import { setPrefs } from '../core/prefs'
 import { syncProgress } from '../core/sync'
 import { api, ApiError } from '../voice/api'
 
-type Settings = { enabled: boolean; to: string; toName: string; learner: string; slot: 'morning' | 'evening'; duoUser: string }
+type Settings = { enabled: boolean; to: string; toName: string; learner: string; slot: 'morning' | 'evening'; duoUser: string; me: string }
 type Status = {
   settings: Settings
   mail: boolean
@@ -55,7 +55,7 @@ export function DailyEmail() {
       .then((r) => r.json())
       .then(apply)
       .catch((e) => {
-        setS({ enabled: false, to: '', toName: 'Chunu', learner: 'TJ', slot: 'evening', duoUser: '' })
+        setS({ enabled: false, to: '', toName: 'Chunu', learner: 'TJ', slot: 'evening', duoUser: '', me: '' })
         setMsg(explain(e))
       })
   }, [])
@@ -99,7 +99,7 @@ export function DailyEmail() {
     try {
       await syncProgress({ urgent: true, force: true })
       await api('/api/report?test=1', { method: 'POST' })
-      setMsg(`Test email sent to ${s.to}.`)
+      setMsg(`Test email sent to ${[s.to, s.me].filter(Boolean).join(' and ')}.`)
     } catch (e) {
       setMsg(explain(e))
     } finally {
@@ -110,20 +110,23 @@ export function DailyEmail() {
   return (
     <section className="card settings">
       <h2>Daily email</h2>
-      <p className="muted small">Emails {s.toName || 'Chunu'} how your practice went each day, including the days you skip.</p>
+      <p className="muted small">
+        One email to you and {s.toName || 'Chunu'} each night: your Nepali practice and hours this week, and their Duolingo, with time
+        estimated from XP.
+      </p>
 
       <label className="setting">
         <span>
           Send daily email
-          <small className="muted">{s.slot === 'morning' ? 'Mornings, about yesterday' : 'Evenings, about today'}</small>
+          <small className="muted">Every night just after midnight, about the day that ended</small>
         </span>
         <input type="checkbox" className="toggle" checked={s.enabled} onChange={(e) => edit({ enabled: e.target.checked })} />
       </label>
 
       <div className="setting code">
         <span>
-          Send to
-          <small className="muted">Email address</small>
+          Their email
+          <small className="muted">{s.toName || 'Chunu'}’s address</small>
         </span>
         <div className="answer">
           <input
@@ -138,6 +141,24 @@ export function DailyEmail() {
         </div>
       </div>
 
+      <div className="setting code">
+        <span>
+          Your email
+          <small className="muted">You get the same email</small>
+        </span>
+        <div className="answer">
+          <input
+            type="email"
+            inputMode="email"
+            autoCapitalize="off"
+            autoCorrect="off"
+            value={s.me ?? ''}
+            onChange={(e) => edit({ me: e.target.value })}
+            placeholder="you@example.com"
+          />
+        </div>
+      </div>
+
       <div className="setting">
         <span>
           Their name
@@ -145,21 +166,6 @@ export function DailyEmail() {
         </span>
         <div className="answer narrow">
           <input value={s.toName} onChange={(e) => edit({ toName: e.target.value })} placeholder="Chunu" />
-        </div>
-      </div>
-
-      <div className="setting">
-        <span>
-          When
-          <small className="muted">{s.slot === 'morning' ? 'Around 7 to 8 am' : 'Around 9 to 10 pm'}</small>
-        </span>
-        <div className="segmented small-seg">
-          <button className={s.slot === 'morning' ? 'on' : ''} onClick={() => edit({ slot: 'morning' })}>
-            Morning
-          </button>
-          <button className={s.slot === 'evening' ? 'on' : ''} onClick={() => edit({ slot: 'evening' })}>
-            Evening
-          </button>
         </div>
       </div>
 
@@ -183,7 +189,7 @@ export function DailyEmail() {
         <button className="cta small-cta" disabled={busy || !dirty} onClick={() => void save()}>
           {dirty ? 'Save' : 'Saved'}
         </button>
-        <button className="ghost" disabled={busy || !s.to} onClick={() => void test()}>
+        <button className="ghost" disabled={busy || !(s.to || s.me)} onClick={() => void test()}>
           Send a test email
         </button>
       </div>

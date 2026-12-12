@@ -14,7 +14,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!settings.duoUser) return json({ off: true })
   const fresh = new URL(request.url).searchParams.get('fresh') === '1'
   try {
-    const stats = await getDuo(settings.duoUser, fresh)
+    const stats = await getDuo(settings.duoUser, fresh, settings.tz)
     const today = dateIn(settings.tz, new Date())
     return json({ name: settings.toName || 'Chunu', stats, today, ...duoState(stats, today) })
   } catch (e) {

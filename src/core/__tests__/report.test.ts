@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReport, dateIn, DEFAULT_SETTINGS, shiftDate, streakOn, type Snapshot } from '../../../api/_report'
+import { buildReport, dateIn, DEFAULT_SETTINGS, hoursText, shiftDate, streakOn, type Snapshot } from '../../../api/_report'
 
 const S = { ...DEFAULT_SETTINGS, enabled: true, to: 'c@example.com' }
 const GOAL = 15 * 60_000
@@ -21,23 +21,38 @@ describe('daily email', () => {
     expect(streakOn(days, '2026-12-12', GOAL)).toBe(3)
   })
 
-  it('reports a met goal', () => {
-    const r = buildReport(S, snap([day('2026-12-11', 15), day('2026-12-12', 12, { listenMs: 5 * 60_000 })]), '2026-12-12', false)
-    expect(r.subject).toContain("hit today's Nepali goal (17 min)")
-    expect(r.text).toContain('Namaste Chunu!')
-    expect(r.text).toContain('12 min of practice and 5 min of listening')
+  it('reports a met goal and the week in hours', () => {
+    const r = buildReport(
+      S,
+      snap([day('2026-12-07', 60), day('2026-12-11', 15), day('2026-12-12', 12, { listenMs: 5 * 60_000 })]),
+      '2026-12-12',
+      true,
+    )
+    expect(r.subject).toBe('Saathi Sat Dec 12: TJ ✅ 17 min')
+    expect(r.text).toContain('Namaste TJ and Chunu!')
+    expect(r.text).toContain("Here's how Saturday went.")
+    expect(r.text).toContain('✅ TJ practiced Nepali on Saturday: 17 min, goal met (15 min).')
+    expect(r.text).toContain('12 min of practice, 5 min of listening')
     expect(r.text).toContain('Streak: 2 days in a row.')
+    expect(r.text).toContain('This week: 1.5 hours of Nepali (92 min), 3 goal days.')
   })
 
   it('reports a missed day, even when the app was never opened', () => {
-    const r = buildReport(S, snap([day('2026-12-10', 20)], '2026-12-10T22:00:00Z'), '2026-12-12', false)
-    expect(r.subject).toBe('❌ No Nepali practice from TJ today')
+    const r = buildReport(S, snap([day('2026-12-10', 20)], '2026-12-10T22:00:00Z'), '2026-12-12', true)
+    expect(r.subject).toBe('Saathi Sat Dec 12: TJ ❌')
+    expect(r.text).toContain("❌ TJ didn't practice Nepali on Saturday.")
     expect(r.text).toContain("hasn't opened Saathi since 2026-12-10")
   })
 
-  it('morning recap talks about yesterday', () => {
-    const r = buildReport({ ...S, slot: 'morning' }, snap([day('2026-12-11', 6)]), '2026-12-11', true)
-    expect(r.subject).toBe('TJ practiced Nepali 6 of 15 min yesterday')
+  it('a test email covers today so far', () => {
+    const r = buildReport(S, snap([day('2026-12-11', 6)]), '2026-12-11', false)
+    expect(r.text).toContain('🟡 TJ practiced Nepali so far today: 6 of 15 min.')
+  })
+
+  it('hours text', () => {
+    expect(hoursText(45)).toBe('45 min')
+    expect(hoursText(60)).toBe('1 hour')
+    expect(hoursText(150)).toBe('2.5 hours')
   })
 
   it('escapes names in the HTML', () => {

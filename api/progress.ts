@@ -72,6 +72,7 @@ export async function POST(request: Request): Promise<Response> {
     const next: ReportSettings = { ...settings }
     if (typeof s.enabled === 'boolean') next.enabled = s.enabled
     if (typeof s.to === 'string') next.to = s.to.trim().slice(0, 200)
+    if (typeof s.me === 'string') next.me = s.me.trim().slice(0, 200)
     if (typeof s.toName === 'string') next.toName = s.toName.trim().slice(0, 40)
     if (typeof s.learner === 'string') next.learner = s.learner.trim().slice(0, 40)
     if (s.slot === 'morning' || s.slot === 'evening') next.slot = s.slot
@@ -81,9 +82,9 @@ export async function POST(request: Request): Promise<Response> {
       if (u && !DUO_USER.test(u)) return json({ error: 'bad-duo-user' }, 400)
       next.duoUser = u
     }
-    if (next.to && !EMAIL.test(next.to)) return json({ error: 'bad-email' }, 400)
+    if ((next.to && !EMAIL.test(next.to)) || (next.me && !EMAIL.test(next.me))) return json({ error: 'bad-email' }, 400)
     // Without an access code anyone who finds the app could point these emails at any address.
-    if (next.to !== settings.to && !process.env.APP_ACCESS_CODE) return json({ error: 'access-code-required' }, 403)
+    if ((next.to !== settings.to || next.me !== settings.me) && !process.env.APP_ACCESS_CODE) return json({ error: 'access-code-required' }, 403)
     settings = next
     await setJson('settings', settings)
   }

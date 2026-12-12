@@ -107,3 +107,8 @@ export async function claim(k: string, ttlSeconds: number): Promise<boolean> {
 export async function del(k: string): Promise<void> {
   await command(['DEL', key(k)])
 }
+
+/** Set a JSON value only if the key is new (kept 4 days). Returns false if it already existed. */
+export async function claimJson(k: string, value: unknown, ttlSeconds = 4 * 86_400): Promise<boolean> {
+  return (await command(['SET', key(k), JSON.stringify(value), 'NX', 'EX', ttlSeconds])) === 'OK'
+}

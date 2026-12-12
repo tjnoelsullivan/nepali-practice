@@ -1,8 +1,8 @@
 // Chunu's Duolingo streak, from Duolingo's unofficial public profile feed (no API key, public profiles only).
 // Duolingo can change or block this feed at any time, so every caller treats it as optional.
 // Files starting with "_" are not routes.
-import { shiftDate } from './_report.js'
-import { getJson, setJson } from './_store.js'
+import { dateIn, shiftDate, type DuoDayLike } from './_report.js'
+import { claimJson, getJson, setJson } from './_store.js'
 
 export type DuoStats = {
   username: string
@@ -49,25 +49,43 @@ export function duoState(s: DuoStats, date: string): { state: 'done' | 'pending'
   return { state: 'lost', streak: 0 }
 }
 
-/** The line for the daily email, addressed to her ("Your …"). */
-export function duoLine(s: DuoStats, date: string, dayIsOver: boolean): string {
+/** Her day for the nightly email (see DuoDayLike in _report.ts). */
+export type DuoDay = DuoDayLike
+
+type Start = { xp: number; at: string; midnight: boolean }
+const startKey = (user: string, date: string) => `duoStart:${user.toLowerCase()}:${date}`
+
+/** Remembers her XP the first time Saathi sees it on a day, so the day's gain can be worked out. */
+async function noteStart(s: DuoStats, date: string, midnight: boolean): Promise<void> {
+  await claimJson(startKey(s.username, date), { xp: s.totalXp, at: s.fetchedAt, midnight } satisfies Start)
+}
+
+/**
+ * Her day on `date`. With `closeDay` (the nightly run after midnight) the current XP also becomes the
+ * next day's baseline.
+ */
+export async function duoDay(username: string, date: string, closeDay: boolean): Promise<DuoDay> {
+  const s = await getDuo(username, true)
+  const start = await getJson<Start>(startKey(s.username, date)).catch(() => null)
+  if (closeDay) await noteStart(s, shiftDate(date, 1), true).catch(() => {})
+  else await noteStart(s, date, false).catch(() => {})
+  const xp = start ? Math.max(0, s.totalXp - start.xp) : null
   const { state, streak } = duoState(s, date)
-  const lang = s.course
-  const days = `${streak}-day ${lang} streak`
-  if (dayIsOver) {
-    // Morning recap of yesterday: either she did it yesterday or the streak is gone.
-    if (state === 'done') return `Your Duolingo: ${days}, done yesterday ✅`
-    return `Your Duolingo: no ${lang} yesterday, so it's a fresh start today.`
+  return {
+    course: s.course,
+    streak: state === 'done' ? streak : closeDay ? 0 : streak,
+    practiced: state === 'done' || (xp ?? 0) > 0,
+    xp,
+    exact: !!start?.midnight,
+    since: start?.at ?? null,
   }
-  if (state === 'done') return `Your Duolingo: ${days}, done today ✅`
-  if (state === 'pending') return `Your Duolingo: ${days}, not done yet today. Don't let it slip!`
-  return `Your Duolingo: no ${lang} streak going right now. Today's a good day to start one.`
 }
 
 const CACHE_SECONDS = 15 * 60
 
-/** Fetches (and caches for 15 minutes) her public stats. Throws if Duolingo is unreachable or blocks us. */
-export async function getDuo(username: string, fresh = false): Promise<DuoStats> {
+/** Fetches (and caches for 15 minutes) her public stats. Throws if Duolingo is unreachable or blocks us.
+ * With a time zone, also records the day's XP baseline the first time it's seen. */
+export async function getDuo(username: string, fresh = false, tz?: string): Promise<DuoStats> {
   if (!DUO_USER.test(username)) throw new Error('duo-bad-username')
   const cacheKey = `duo:${username.toLowerCase()}`
   if (!fresh) {
@@ -83,5 +101,6 @@ export async function getDuo(username: string, fresh = false): Promise<DuoStats>
   const stats = parseDuo(await r.json())
   if (!stats) throw new Error('duo-not-found')
   await setJson(cacheKey, stats, CACHE_SECONDS).catch(() => {})
+  if (tz) await noteStart(stats, dateIn(tz, new Date()), false).catch(() => {})
   return stats
 }
