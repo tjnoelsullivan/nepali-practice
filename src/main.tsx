@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { db, markLessonDays, upsertContent } from './db'
 import { STARTER_ITEMS, STARTER_SENTENCES } from './content/starter'
 import { startTracker } from './core/tracker'
+import { startProgressSync } from './core/sync'
 import { requestPersistentStorage } from './backup'
 import { registerSW } from 'virtual:pwa-register'
 
@@ -47,6 +48,7 @@ async function boot() {
     console.error('Could not mark lesson days', e)
   }
   startTracker()
+  startProgressSync()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

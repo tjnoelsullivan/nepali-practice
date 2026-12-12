@@ -27,6 +27,11 @@ async function flush() {
   })
 }
 
+/** Save any unsaved active time now (before syncing totals to the server). */
+export function flushPending(): Promise<void> {
+  return flush()
+}
+
 /** Record that the learner did something (tap, type, audio, speech). */
 export function markActive() {
   clock.activity(Date.now())

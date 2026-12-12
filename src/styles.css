@@ -1139,3 +1139,11 @@ button {
     transform: translate(-50%, -12px);
   }
 }
+
+/* Daily email settings */
+.answer.narrow {
+  width: 45%;
+}
+.answer.narrow input {
+  padding: 10px 14px;
+}

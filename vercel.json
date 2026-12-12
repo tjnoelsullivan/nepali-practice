@@ -31,6 +31,19 @@
     },
     "api/scenes.ts": {
       "maxDuration": 120
+    },
+    "api/report.ts": {
+      "maxDuration": 30
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/report",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/report",
+      "schedule": "0 2 * * *"
+    }
+  ]
 }

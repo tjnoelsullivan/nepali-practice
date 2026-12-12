@@ -6,8 +6,10 @@ export type Prefs = {
   lessonDays: number[]
   /** Little sounds on right/wrong answers and celebrations. */
   sounds: boolean
+  /** Daily progress email is on, so the app syncs its daily totals to the server. */
+  dailyEmail: boolean
 }
-const DEFAULTS: Prefs = { goalMinutes: 15, lessonDays: [2, 5], sounds: true }
+const DEFAULTS: Prefs = { goalMinutes: 15, lessonDays: [2, 5], sounds: true, dailyEmail: false }
 export const GOAL_CHOICES = [5, 10, 15, 20, 30, 45, 60]
 
 const KEY = 'saathi.prefs'
