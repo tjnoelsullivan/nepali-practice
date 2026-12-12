@@ -5,11 +5,21 @@
 import { denied, json } from './_shared.js'
 import { mailer, sendMail } from './_mail.js'
 import { buildReport, dateIn, DEFAULT_SETTINGS, shiftDate, type ReportSettings, type Snapshot } from './_report.js'
+import { duoLine, getDuo } from './_duo.js'
 import { claim, del, getJson, setJson, storeConfigured, storeEnvNames } from './_store.js'
 
 async function send(settings: ReportSettings, date: string, dayIsOver: boolean, test: boolean) {
   const snap = await getJson<Snapshot>('snapshot')
-  const r = buildReport(settings, snap, date, dayIsOver)
+  // Her Duolingo line is a bonus: if Duolingo is down or blocks us, the email goes out without it.
+  let duo: string | null = null
+  if (settings.duoUser) {
+    try {
+      duo = duoLine(await getDuo(settings.duoUser, true), date, dayIsOver)
+    } catch (e) {
+      console.warn('duolingo unavailable', e)
+    }
+  }
+  const r = buildReport(settings, snap, date, dayIsOver, duo)
   const subject = test ? `[Test] ${r.subject}` : r.subject
   await sendMail({ to: settings.to, subject, text: r.text, html: r.html })
   await setJson('lastSent', { at: new Date().toISOString(), date, subject })

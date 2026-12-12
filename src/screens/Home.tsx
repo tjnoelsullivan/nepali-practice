@@ -1,3 +1,4 @@
+import { DuoCard } from "../components/DuoCard";
 import { GoalRing } from "../components/GoalRing";
 import { InstallHint } from "../components/InstallHint";
 import { OnTrack } from "../components/OnTrack";
@@ -83,6 +84,8 @@ export function Home({ deck, onStart }: { deck: Deck; onStart: () => void }) {
       </button>
 
       <OnTrack deck={deck} />
+
+      <DuoCard />
 
       <section className="card">
         <h2>Today</h2>

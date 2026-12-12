@@ -3,7 +3,7 @@ import { setPrefs } from '../core/prefs'
 import { syncProgress } from '../core/sync'
 import { api, ApiError } from '../voice/api'
 
-type Settings = { enabled: boolean; to: string; toName: string; learner: string; slot: 'morning' | 'evening' }
+type Settings = { enabled: boolean; to: string; toName: string; learner: string; slot: 'morning' | 'evening'; duoUser: string }
 type Status = {
   settings: Settings
   mail: boolean
@@ -24,6 +24,7 @@ function explain(e: unknown): string {
     }
     if (e.code === 'mail-not-configured') return 'Sending isn’t set up in Vercel yet (Gmail or Resend).'
     if (e.code === 'access-code-required') return 'Set APP_ACCESS_CODE in Vercel before choosing who gets the email.'
+    if (e.code === 'bad-duo-user') return 'That Duolingo username doesn’t look right.'
     if (e.code === 'bad-email') return 'That email address doesn’t look right.'
     if (e.code === 'no-recipient') return 'Save an email address first.'
     if (e.code === 'slow-down') return 'Just sent one. Wait a few seconds.'
@@ -54,7 +55,7 @@ export function DailyEmail() {
       .then((r) => r.json())
       .then(apply)
       .catch((e) => {
-        setS({ enabled: false, to: '', toName: 'Chunu', learner: 'TJ', slot: 'evening' })
+        setS({ enabled: false, to: '', toName: 'Chunu', learner: 'TJ', slot: 'evening', duoUser: '' })
         setMsg(explain(e))
       })
   }, [])
@@ -159,6 +160,22 @@ export function DailyEmail() {
           <button className={s.slot === 'evening' ? 'on' : ''} onClick={() => edit({ slot: 'evening' })}>
             Evening
           </button>
+        </div>
+      </div>
+
+      <div className="setting">
+        <span>
+          Their Duolingo
+          <small className="muted">Username, to show their streak on Home and in the email</small>
+        </span>
+        <div className="answer narrow">
+          <input
+            autoCapitalize="off"
+            autoCorrect="off"
+            value={s.duoUser ?? ''}
+            onChange={(e) => edit({ duoUser: e.target.value })}
+            placeholder="optional"
+          />
         </div>
       </div>
 

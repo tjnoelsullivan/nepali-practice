@@ -27,6 +27,8 @@ export type ReportSettings = {
   /** morning: around 8 am, a recap of yesterday. evening: around 9 pm, how today went. */
   slot: 'morning' | 'evening'
   tz: string
+  /** The recipient's Duolingo username, for a line about her own streak. Empty = off. */
+  duoUser: string
 }
 
 export const DEFAULT_SETTINGS: ReportSettings = {
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: ReportSettings = {
   learner: 'TJ',
   slot: 'evening',
   tz: 'America/New_York',
+  duoUser: '',
 }
 
 export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
@@ -95,8 +98,9 @@ export type Report = { subject: string; text: string; html: string }
  * The email for one day.
  * @param date the day being reported (YYYY-MM-DD in TJ's time zone)
  * @param dayIsOver true for the morning recap of yesterday, false for the evening "today" email
+ * @param duo optional line about the recipient's own Duolingo streak (see _duo.ts)
  */
-export function buildReport(s: ReportSettings, snap: Snapshot | null, date: string, dayIsOver: boolean): Report {
+export function buildReport(s: ReportSettings, snap: Snapshot | null, date: string, dayIsOver: boolean, duo?: string | null): Report {
   const days = new Map((snap?.days ?? []).map((d) => [d.date, d]))
   const goalMs = snap?.goalMs ?? 15 * 60_000
   const r = days.get(date)
@@ -170,6 +174,7 @@ export function buildReport(s: ReportSettings, snap: Snapshot | null, date: stri
     weekLine,
     week.map((k, i) => `${LETTERS[i]} ${mark(k)}`).join('  '),
     fresh ? `\n${fresh}` : '',
+    duo ? `\n${duo}` : '',
     '',
     footer,
   ]
@@ -188,6 +193,7 @@ ${details.length ? `<p style="margin:0 0 8px;font-size:15px">${esc(When)}: ${esc
 <p style="margin:0 0 4px;font-size:14px;color:#7a6a5a">${esc(weekLine)}</p>
 <table style="border-collapse:collapse;margin:0 0 12px"><tr>${week.map(cell).join('')}</tr></table>
 ${fresh ? `<p style="margin:0 0 12px;font-size:13px;color:#7a6a5a">${esc(fresh)}</p>` : ''}
+${duo ? `<p style="margin:12px 0 0;padding:12px 14px;background:#f1f8ec;border-radius:12px;font-size:15px">${esc(duo)}</p>` : ''}
 <p style="margin:16px 0 0;font-size:12px;color:#9a8a7a">${esc(footer)}</p>
 </div></body></html>`
 

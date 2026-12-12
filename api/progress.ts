@@ -4,6 +4,7 @@
 import { denied, json } from './_shared.js'
 import { mailer } from './_mail.js'
 import { DEFAULT_SETTINGS, EMAIL, type ReportSettings, type Snapshot, type SyncedDay } from './_report.js'
+import { DUO_USER } from './_duo.js'
 import { getJson, setJson, storeConfigured, storeEnvNames } from './_store.js'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -75,6 +76,11 @@ export async function POST(request: Request): Promise<Response> {
     if (typeof s.learner === 'string') next.learner = s.learner.trim().slice(0, 40)
     if (s.slot === 'morning' || s.slot === 'evening') next.slot = s.slot
     if (typeof s.tz === 'string' && validTz(s.tz)) next.tz = s.tz
+    if (typeof s.duoUser === 'string') {
+      const u = s.duoUser.trim().replace(/^@/, '')
+      if (u && !DUO_USER.test(u)) return json({ error: 'bad-duo-user' }, 400)
+      next.duoUser = u
+    }
     if (next.to && !EMAIL.test(next.to)) return json({ error: 'bad-email' }, 400)
     // Without an access code anyone who finds the app could point these emails at any address.
     if (next.to !== settings.to && !process.env.APP_ACCESS_CODE) return json({ error: 'access-code-required' }, 403)
