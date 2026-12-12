@@ -1,4 +1,6 @@
-// A tiny key-value store on Upstash Redis (added from the Vercel Marketplace), over its REST API.
+// A tiny key-value store on Redis (added from the Vercel Marketplace): Upstash over its REST API,
+// or any Redis (such as Redis Cloud) over a normal connection when only REDIS_URL is set.
+import { createClient } from 'redis'
 // Production and preview deployments use separate keys, so testing a preview never touches the real data.
 
 // Vercel names the variables differently depending on how the store was connected (KV_REST_API_URL,
@@ -36,13 +38,44 @@ export function storeEnvNames(): string[] {
     .sort()
 }
 
-export const storeConfigured = () => conf() !== null
+/** A plain Redis connection string (redis:// or rediss://), used when there is no REST URL and token. */
+function tcpUrl(): string | null {
+  if (conf()) return null
+  const conn = findEnv(['REDIS_URL', 'KV_URL'])
+  return conn && /^rediss?:\/\//.test(conn) ? conn : null
+}
+
+export const storeConfigured = () => conf() !== null || tcpUrl() !== null
+
+type Tcp = { sendCommand(args: string[]): Promise<unknown> }
+let tcp: Promise<Tcp> | null = null
+function tcpClient(url: string): Promise<Tcp> {
+  // Reused while the function stays warm, so most requests skip the connection setup.
+  const p =
+    tcp ??
+    (async (): Promise<Tcp> => {
+      const c = createClient({ url, socket: { connectTimeout: 5000 } })
+      c.on('error', (e: unknown) => console.error('redis', e))
+      await c.connect()
+      return c as unknown as Tcp
+    })().catch((e: unknown) => {
+      tcp = null
+      throw e
+    })
+  tcp = p
+  return p
+}
 
 const key = (k: string) => `saathi:${process.env.VERCEL_ENV ?? 'dev'}:${k}`
 
 async function command(args: (string | number)[]): Promise<unknown> {
   const c = conf()
-  if (!c) throw new Error('store-not-configured')
+  if (!c) {
+    const url = tcpUrl()
+    if (!url) throw new Error('store-not-configured')
+    const client = await tcpClient(url)
+    return client.sendCommand(args.map(String))
+  }
   const r = await fetch(c.url, {
     method: 'POST',
     headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/json' },
