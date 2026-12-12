@@ -5,7 +5,7 @@
 import { denied, json } from './_shared.js'
 import { mailer, sendMail } from './_mail.js'
 import { buildReport, dateIn, DEFAULT_SETTINGS, shiftDate, type ReportSettings, type Snapshot } from './_report.js'
-import { claim, del, getJson, setJson, storeConfigured } from './_store.js'
+import { claim, del, getJson, setJson, storeConfigured, storeEnvNames } from './_store.js'
 
 async function send(settings: ReportSettings, date: string, dayIsOver: boolean, test: boolean) {
   const snap = await getJson<Snapshot>('snapshot')
@@ -45,7 +45,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   const no = denied(request)
   if (no) return no
-  if (!storeConfigured()) return json({ error: 'store-not-configured' }, 503)
+  if (!storeConfigured()) return json({ error: 'store-not-configured', found: storeEnvNames(), env: process.env.VERCEL_ENV ?? null }, 503)
   if (!mailer()) return json({ error: 'mail-not-configured' }, 503)
   const settings = { ...DEFAULT_SETTINGS, ...(await getJson<ReportSettings>('settings')) }
   if (!settings.to) return json({ error: 'no-recipient' }, 400)

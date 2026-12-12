@@ -15,7 +15,13 @@ function explain(e: unknown): string {
   if (!navigator.onLine) return 'You are offline.'
   if (e instanceof ApiError) {
     if (e.code === 'access-code') return 'Enter your access code below first.'
-    if (e.code === 'store-not-configured') return 'Email storage isn’t set up in Vercel yet (Upstash Redis).'
+    if (e.code === 'store-not-configured') {
+      const found = Array.isArray(e.detail.found) ? (e.detail.found as string[]) : []
+      const env = String(e.detail.env ?? 'this')
+      return found.length
+        ? `Email storage isn’t set up yet (Upstash Redis). The server sees ${found.join(', ')}, but no REST URL and token.`
+        : `Email storage isn’t set up yet (Upstash Redis). This ${env} deployment has no storage settings: connect the store to ${env}, then redeploy.`
+    }
     if (e.code === 'mail-not-configured') return 'Sending isn’t set up in Vercel yet (Gmail or Resend).'
     if (e.code === 'access-code-required') return 'Set APP_ACCESS_CODE in Vercel before choosing who gets the email.'
     if (e.code === 'bad-email') return 'That email address doesn’t look right.'

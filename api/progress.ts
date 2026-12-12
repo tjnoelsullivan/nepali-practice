@@ -4,7 +4,7 @@
 import { denied, json } from './_shared.js'
 import { mailer } from './_mail.js'
 import { DEFAULT_SETTINGS, EMAIL, type ReportSettings, type Snapshot, type SyncedDay } from './_report.js'
-import { getJson, setJson, storeConfigured } from './_store.js'
+import { getJson, setJson, storeConfigured, storeEnvNames } from './_store.js'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : 0)
@@ -43,7 +43,7 @@ async function status(settings: ReportSettings) {
 export async function GET(request: Request): Promise<Response> {
   const no = denied(request)
   if (no) return no
-  if (!storeConfigured()) return json({ error: 'store-not-configured' }, 503)
+  if (!storeConfigured()) return json({ error: 'store-not-configured', found: storeEnvNames(), env: process.env.VERCEL_ENV ?? null }, 503)
   const settings = { ...DEFAULT_SETTINGS, ...(await getJson<ReportSettings>('settings')) }
   return json(await status(settings))
 }
@@ -51,7 +51,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   const no = denied(request)
   if (no) return no
-  if (!storeConfigured()) return json({ error: 'store-not-configured' }, 503)
+  if (!storeConfigured()) return json({ error: 'store-not-configured', found: storeEnvNames(), env: process.env.VERCEL_ENV ?? null }, 503)
   let b: { days?: unknown; goalMs?: unknown; settings?: Record<string, unknown> }
   try {
     b = await request.json()
