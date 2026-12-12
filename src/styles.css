@@ -1147,3 +1147,39 @@ button {
 .answer.narrow input {
   padding: 10px 14px;
 }
+
+/* Chunu's Duolingo card on Home */
+.duo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+}
+.duo-icon svg {
+  width: 22px;
+  height: 30px;
+}
+.duo-icon path {
+  fill: var(--muted);
+  opacity: 0.5;
+}
+.duo.lit .duo-icon path {
+  fill: #58cc02;
+  opacity: 1;
+}
+.duo-body {
+  flex: 1;
+  min-width: 0;
+}
+.duo-body .muted {
+  margin: 2px 0 0;
+}
+.duo-title {
+  font-weight: 600;
+}
+.duo-xp {
+  text-align: right;
+}
+.duo-xp .big {
+  font-size: 18px;
+}

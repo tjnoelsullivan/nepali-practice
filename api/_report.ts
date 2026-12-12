@@ -20,22 +20,39 @@ export type Snapshot = {
 export type ReportSettings = {
   enabled: boolean
   to: string
+  /** TJ's own address; the email goes to both. */
+  me: string
   /** What the email calls the recipient, e.g. "Chunu". */
   toName: string
   /** What the email calls the learner, e.g. "TJ". */
   learner: string
-  /** morning: around 8 am, a recap of yesterday. evening: around 9 pm, how today went. */
+  /** Old morning/evening choice; the email now always goes out just after midnight. Kept so old settings load. */
   slot: 'morning' | 'evening'
   tz: string
+  /** The recipient's Duolingo username, for a line about her own streak. Empty = off. */
+  duoUser: string
 }
 
 export const DEFAULT_SETTINGS: ReportSettings = {
   enabled: false,
   to: '',
+  me: '',
   toName: 'Chunu',
   learner: 'TJ',
   slot: 'evening',
   tz: 'America/New_York',
+  duoUser: '',
+}
+
+/** Her Duolingo day, as _duo.ts builds it (repeated here so this file stays free of network code). */
+export type DuoDayLike = { course: string; streak: number; practiced: boolean; xp: number | null; exact: boolean; since: string | null }
+
+/** Rough Duolingo pace: a ~15 XP lesson takes about 4 minutes. Bonuses and XP boosts make this a guess. */
+export const XP_PER_MIN = 4
+
+export function xpMinutes(xp: number): number {
+  const m = xp / XP_PER_MIN
+  return m >= 15 ? Math.round(m / 5) * 5 : Math.max(1, Math.round(m))
 }
 
 export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
@@ -91,50 +108,59 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export type Report = { subject: string; text: string; html: string }
 
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "2.4 hours" for an hour or more, else "45 min". */
+export function hoursText(min: number): string {
+  if (min < 60) return `${min} min`
+  const h = Math.round(min / 6) / 10
+  return `${h} hour${h === 1 ? '' : 's'}`
+}
+
 /**
- * The email for one day.
- * @param date the day being reported (YYYY-MM-DD in TJ's time zone)
- * @param dayIsOver true for the morning recap of yesterday, false for the evening "today" email
+ * The nightly email to both of them, about one day.
+ * @param date the day being reported (YYYY-MM-DD in their time zone)
+ * @param dayIsOver true for the nightly email after midnight; false for a test email about today so far
+ * @param duo her Duolingo day, or null if it's off or Duolingo couldn't be reached
  */
-export function buildReport(s: ReportSettings, snap: Snapshot | null, date: string, dayIsOver: boolean): Report {
+export function buildReport(
+  s: ReportSettings,
+  snap: Snapshot | null,
+  date: string,
+  dayIsOver: boolean,
+  duo?: DuoDayLike | null,
+): Report {
   const days = new Map((snap?.days ?? []).map((d) => [d.date, d]))
   const goalMs = snap?.goalMs ?? 15 * 60_000
   const r = days.get(date)
   const who = s.learner || 'TJ'
-  const when = dayIsOver ? 'yesterday' : 'today'
-  const When = dayIsOver ? 'Yesterday' : 'Today'
+  const her = s.toName || 'Chunu'
+  const dayName = DAY_NAMES[weekday(date)]
+  const [, mm, dd] = date.split('-').map(Number)
+  const when = dayIsOver ? `on ${dayName}` : 'so far today'
   const goal = mins(goalOf(r, goalMs))
   const total = mins(progressMs(r))
   const practice = mins(r?.activeMs ?? 0)
   const listen = mins(r?.listenMs ?? 0)
   const didGoal = met(r, goalMs)
+  const practiced = total > 0 || (r?.answers ?? 0) > 0
   const streak = streakOn(days, date, goalMs)
 
-  let subject: string
+  // TJ's part.
   let headline: string
-  if (didGoal) {
-    subject = `✅ ${who} hit ${when}'s Nepali goal (${total} min)`
-    headline = `${who} met ${when}'s goal: ${total} of ${goal} minutes.`
-  } else if (total > 0 || (r?.answers ?? 0) > 0) {
-    subject = `${who} practiced Nepali ${total} of ${goal} min ${when}`
-    headline = `${who} practiced ${total} of ${goal} minutes ${when}, short of the goal.`
-  } else {
-    subject = `❌ No Nepali practice from ${who} ${when}`
-    headline = `${who} didn't practice Nepali ${when}.`
-  }
+  if (didGoal) headline = `✅ ${who} practiced Nepali ${when}: ${total} min, goal met (${goal} min).`
+  else if (practiced) headline = `🟡 ${who} practiced Nepali ${when}: ${total} of ${goal} min.`
+  else headline = `❌ ${who} didn't practice Nepali ${when}.`
   if (r?.lesson && total < goal) headline += ` A new tutor lesson was added, so the day still counts.`
 
   const details: string[] = []
-  if (practice > 0 || listen > 0) {
-    details.push(
-      [practice > 0 && `${practice} min of practice`, listen > 0 && `${listen} min of listening`].filter(Boolean).join(' and '),
-    )
-  }
+  if (practice > 0) details.push(`${practice} min of practice`)
+  if (listen > 0) details.push(`${listen} min of listening`)
   if (r?.answers) details.push(`${r.answers} answer${r.answers === 1 ? '' : 's'}`)
   if (r?.lesson) details.push('added a new tutor lesson')
 
-  const streakLine =
-    streak > 0 ? `Streak: ${streak} day${streak === 1 ? '' : 's'} in a row.` : 'Streak: 0 days. Time for a fresh start!'
+  const streakLine = streak > 0 ? `Streak: ${streak} day${streak === 1 ? '' : 's'} in a row.` : 'Streak: 0 days.'
 
   // Monday-first week containing the day.
   const monday = shiftDate(date, -weekday(date))
@@ -143,7 +169,7 @@ export function buildReport(s: ReportSettings, snap: Snapshot | null, date: stri
   const mark = (k: string) => (k > date ? '·' : met(days.get(k), goalMs) ? '✅' : progressMs(days.get(k)) > 0 ? '🟡' : '❌')
   const weekGoalDays = week.filter((k) => k <= date && met(days.get(k), goalMs)).length
   const weekMin = week.filter((k) => k <= date).reduce((n, k) => n + mins(progressMs(days.get(k))), 0)
-  const weekLine = `This week: ${weekGoalDays} goal day${weekGoalDays === 1 ? '' : 's'}, ${weekMin} min total.`
+  const weekLine = `This week: ${hoursText(weekMin)} of Nepali${weekMin >= 60 ? ` (${weekMin} min)` : ''}, ${weekGoalDays} goal day${weekGoalDays === 1 ? '' : 's'}.`
 
   // If the app hasn't synced since before the day ended, say how fresh the numbers are.
   let fresh = ''
@@ -153,42 +179,81 @@ export function buildReport(s: ReportSettings, snap: Snapshot | null, date: stri
     const synced = new Date(snap.syncedAt)
     const syncedDay = dateIn(s.tz, synced)
     if (syncedDay < date) fresh = `${who} hasn't opened Saathi since ${syncedDay === shiftDate(date, -1) ? 'the day before' : syncedDay}.`
-    else if (syncedDay === date && !dayIsOver) fresh = `Last update from the app at ${timeIn(s.tz, synced)}.`
-    else if (syncedDay === date && dayIsOver) fresh = `Last update from the app at ${timeIn(s.tz, synced)} that day.`
+    else if (syncedDay === date) fresh = `Last update from the app at ${timeIn(s.tz, synced)}.`
   }
 
-  const hello = `Namaste ${s.toName || 'Chunu'}!`
-  const footer = `Sent by Saathi, ${who}'s Nepali practice app. ${who} can change or stop these emails in Library > Settings.`
+  // Her part.
+  let duoLines: string[] = []
+  let duoSubject = ''
+  if (duo) {
+    const lang = duo.course
+    if (duo.practiced) {
+      let amount = ''
+      if (duo.xp !== null && duo.xp > 0) {
+        const m = xpMinutes(duo.xp)
+        amount = duo.exact
+          ? `: +${duo.xp} XP, about ${m} min`
+          : `: at least +${duo.xp} XP${duo.since ? ` since ${timeIn(s.tz, new Date(duo.since))}` : ''}, about ${m}+ min`
+        duoSubject = `${her} ✅ ~${m} min`
+      } else duoSubject = `${her} ✅`
+      duoLines.push(`✅ ${her} practiced ${lang} on Duolingo ${when}${amount}.`)
+    } else {
+      duoLines.push(`❌ ${her} didn't practice ${lang} on Duolingo ${when}.`)
+      duoSubject = `${her} ❌`
+    }
+    duoLines.push(duo.streak > 0 ? `Duolingo streak: ${duo.streak} day${duo.streak === 1 ? '' : 's'}.` : 'Duolingo streak: 0 days.')
+    if (duo.practiced && duo.xp === null) duoLines.push(`Time estimates start tomorrow, once Saathi has a full day of XP.`)
+  }
+
+  const tjSubject = didGoal ? `${who} ✅ ${total} min` : practiced ? `${who} 🟡 ${total} min` : `${who} ❌`
+  const subject = `Saathi ${DAY_NAMES[weekday(date)].slice(0, 3)} ${MONTHS[mm - 1]} ${dd}: ${[tjSubject, duoSubject].filter(Boolean).join(' · ')}`
+
+  const hello = `Namaste ${who} and ${her}!`
+  const intro = dayIsOver ? `Here's how ${dayName} went.` : `Here's today so far.`
+  const xpNote = duo?.xp ? `Duolingo time is estimated from XP, at about ${XP_PER_MIN} XP a minute (a typical lesson), so treat it as a rough guide.` : ''
+  const footer = `Sent every night by Saathi. ${who} can change or stop these emails in Library > Daily email.`
 
   const text = [
     hello,
+    intro,
     '',
+    `${who} · Nepali`,
     headline,
-    details.length ? `${When}: ${details.join(', ')}.` : '',
+    details.length ? `(${details.join(', ')})` : '',
     streakLine,
-    '',
     weekLine,
     week.map((k, i) => `${LETTERS[i]} ${mark(k)}`).join('  '),
-    fresh ? `\n${fresh}` : '',
+    fresh,
+    ...(duoLines.length ? ['', `${her} · ${duo!.course}`, ...duoLines] : []),
     '',
+    xpNote,
     footer,
   ]
-    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .filter((l, i, a) => l !== '' || a[i - 1] !== '')
+    .filter((l, i) => l !== '' || i > 0)
     .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim()
 
+  const P = (t: string, style = 'margin:0 0 8px;font-size:15px') => `<p style="${style}">${esc(t)}</p>`
+  const H = (t: string) => `<p style="margin:20px 0 6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#9a6a3a">${esc(t)}</p>`
+  const MUTED = 'margin:0 0 8px;font-size:13px;color:#7a6a5a'
   const cell = (k: string, i: number) =>
     `<td style="text-align:center;padding:4px 6px;font-size:13px;color:#7a6a5a">${LETTERS[i]}<br><span style="font-size:18px">${mark(k)}</span></td>`
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#faf5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#2b2118">
 <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:16px;padding:24px">
-<p style="margin:0 0 12px;font-size:16px">${esc(hello)}</p>
-<p style="margin:0 0 8px;font-size:20px;font-weight:600;line-height:1.3">${esc(headline)}</p>
-${details.length ? `<p style="margin:0 0 8px;font-size:15px">${esc(When)}: ${esc(details.join(', '))}.</p>` : ''}
-<p style="margin:0 0 16px;font-size:15px">${esc(streakLine)}</p>
-<p style="margin:0 0 4px;font-size:14px;color:#7a6a5a">${esc(weekLine)}</p>
-<table style="border-collapse:collapse;margin:0 0 12px"><tr>${week.map(cell).join('')}</tr></table>
-${fresh ? `<p style="margin:0 0 12px;font-size:13px;color:#7a6a5a">${esc(fresh)}</p>` : ''}
-<p style="margin:16px 0 0;font-size:12px;color:#9a8a7a">${esc(footer)}</p>
+${P(hello, 'margin:0 0 4px;font-size:16px')}
+${P(intro, 'margin:0;font-size:15px;color:#7a6a5a')}
+${H(`${who} · Nepali`)}
+${P(headline, 'margin:0 0 6px;font-size:18px;font-weight:600;line-height:1.3')}
+${details.length ? P(details.join(', '), MUTED) : ''}
+${P(streakLine)}
+${P(weekLine)}
+<table style="border-collapse:collapse;margin:0 0 8px"><tr>${week.map(cell).join('')}</tr></table>
+${fresh ? P(fresh, MUTED) : ''}
+${duoLines.length ? H(`${her} · ${duo!.course}`) + P(duoLines[0], 'margin:0 0 6px;font-size:18px;font-weight:600;line-height:1.3') + duoLines.slice(1).map((l) => P(l)).join('') : ''}
+${xpNote ? P(xpNote, 'margin:20px 0 0;font-size:12px;color:#9a8a7a') : ''}
+${P(footer, 'margin:8px 0 0;font-size:12px;color:#9a8a7a')}
 </div></body></html>`
 
   return { subject, text, html }
