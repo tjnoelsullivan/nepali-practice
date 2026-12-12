@@ -21,10 +21,13 @@ export function setAccessCode(code: string) {
 export class ApiError extends Error {
   status: number
   code: string
-  constructor(status: number, code: string) {
+  /** The rest of the server's JSON error, if any. */
+  detail: Record<string, unknown>
+  constructor(status: number, code: string, detail: Record<string, unknown> = {}) {
     super(code)
     this.status = status
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -35,12 +38,14 @@ export async function api(path: string, init: RequestInit = {}): Promise<Respons
   const r = await fetch(path, { ...init, headers })
   if (!r.ok) {
     let code = 'http-' + r.status
+    let detail: Record<string, unknown> = {}
     try {
-      code = ((await r.clone().json()) as { error?: string }).error ?? code
+      detail = (await r.clone().json()) as Record<string, unknown>
+      if (typeof detail.error === 'string') code = detail.error
     } catch {
       /* not json */
     }
-    throw new ApiError(r.status, code)
+    throw new ApiError(r.status, code, detail)
   }
   return r
 }
