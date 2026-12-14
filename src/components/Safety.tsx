@@ -53,8 +53,8 @@ export function TutorCheck({ deck }: { deck: Deck }) {
     void load()
   }, [deck.flagCount])
 
-  const byId = new Map(deck.sentences.map((s) => [s.id, s]))
-  const unverified = deck.sentences.filter((s) => !s.verified)
+  const byId = new Map(deck.allSentences.map((s) => [s.id, s]))
+  const unverified = deck.allSentences.filter((s) => !s.verified)
   const total = unverified.length + flags.length + questions.length
 
   const send = async () => {

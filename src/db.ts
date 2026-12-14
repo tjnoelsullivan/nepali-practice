@@ -32,6 +32,8 @@ export type Lesson = {
   sentenceIds: string[]
   /** Things Claude was unsure about, for TJ to ask the tutor. */
   questions: string[]
+  /** Set aside for now: its sentences stay in the Library but don't come up in practice or Listen. */
+  paused?: boolean
 }
 
 export class SaathiDB extends Dexie {
@@ -143,6 +145,34 @@ export async function markLessonDays(d: SaathiDB, dates: Date[]) {
 export async function addLesson(d: SaathiDB, lesson: Lesson) {
   await d.lessons.put(lesson)
   await markLessonDays(d, [lesson.importedAt])
+}
+
+const SKIPPED = 'skippedSentences'
+
+/** Sentences set aside one by one ("Skip this sentence"). Their learning history is kept. */
+export async function loadSkipped(d: SaathiDB): Promise<Set<string>> {
+  const row = await d.meta.get(SKIPPED)
+  return new Set(Array.isArray(row?.value) ? (row.value as string[]) : [])
+}
+
+export async function setSentenceSkipped(d: SaathiDB, sentenceId: string, skipped: boolean) {
+  await d.transaction('rw', d.meta, async () => {
+    const cur = await loadSkipped(d)
+    if (skipped) cur.add(sentenceId)
+    else cur.delete(sentenceId)
+    await d.meta.put({ key: SKIPPED, value: [...cur] })
+  })
+}
+
+export async function setLessonPaused(d: SaathiDB, lessonId: string, paused: boolean) {
+  await d.lessons.update(lessonId, { paused: paused || undefined })
+}
+
+/** Ids of sentences kept out of practice: skipped one by one, or in a paused lesson. */
+export async function loadSetAside(d: SaathiDB): Promise<{ skipped: Set<string>; paused: Set<string> }> {
+  const [skipped, lessons] = await Promise.all([loadSkipped(d), d.lessons.toArray()])
+  const paused = new Set(lessons.filter((l) => l.paused).flatMap((l) => l.sentenceIds))
+  return { skipped, paused }
 }
 
 const recordingBlobs = new Map<string, Blob>()

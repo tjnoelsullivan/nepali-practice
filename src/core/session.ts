@@ -11,6 +11,15 @@ export type SessionOptions = {
   /** Last time each sentence was shown. */
   lastSeen?: Map<string, Date>
   random?: () => number
+  /** Answer history per sentence, to spot ones you keep missing. */
+  stats?: Map<string, { seen: number; correct: number }>
+  /** Most "keep missing" sentences in one session. */
+  maxStruggling?: number
+}
+
+/** A sentence you keep missing: tried at least 4 times and right less than 40% of the time. */
+export function isStruggling(st: { seen: number; correct: number } | undefined): boolean {
+  return !!st && st.seen >= 4 && st.correct / st.seen < 0.4
 }
 
 const FAMILY_TAGS = new Set(['wife', 'mother-in-law', 'father-in-law', 'in-laws', 'family'])
@@ -21,6 +30,8 @@ const FAMILY_TAGS = new Set(['wife', 'mother-in-law', 'father-in-law', 'in-laws'
  * items, with family sentences weighted up and sentences seen in the last 12 hours weighted down.
  * A sentence with more than `maxNewPerSentence` unknown items is held back until some are learned;
  * if nothing qualifies, the sentence with the fewest unknown items is used so a session never comes up empty.
+ * Sentences you keep missing rank below the rest and get no extra pull from their many due words; at most
+ * `maxStruggling` of them come up per session, so a few long ones can't take over practice.
  */
 export function buildSession(
   sentences: Sentence[],
@@ -33,6 +44,9 @@ export function buildSession(
   const maxPer = opts.maxNewPerSentence ?? 4
   const rand = opts.random ?? Math.random
   const lastSeen = opts.lastSeen ?? new Map()
+  const stats = opts.stats ?? new Map()
+  const maxStruggling = opts.maxStruggling ?? 2
+  let struggling = 0
 
   const covered = new Set<string>()
   const introduced = new Set<string>()
@@ -56,18 +70,24 @@ export function buildSession(
       const items = itemsOf(s)
       const newIds = items.filter((i) => !isKnown(cards.get(i)) && !introduced.has(i))
       const relaxed = chosen.length === 0 && !anyEligible
+      const hard = isStruggling(stats.get(id))
+      if (hard && struggling >= maxStruggling) continue
       if (!relaxed && newIds.length > maxPer) continue
       if (!relaxed && introduced.size + newIds.length > maxNew && newIds.length > 0) continue
-      const dueHits = items.filter((i) => isDue(cards.get(i), now) && !covered.has(i)).length
+      const dueHits = Math.min(
+        hard ? 1 : Infinity,
+        items.filter((i) => isDue(cards.get(i), now) && !covered.has(i)).length,
+      )
       const family = (s.tags.some((t) => FAMILY_TAGS.has(t)) ? 2 : 0) + (s.audioId ? 1 : 0)
       const seen = lastSeen.get(s.id)
       const recent = seen && now.getTime() - seen.getTime() < 12 * 3600_000 ? 3 : 0
       const score =
         (relaxed ? -10 * newIds.length : 0) +
-        4 * dueHits + 1.5 * newIds.length + family + (s.verified ? 0.5 : 0) - recent + jitter.get(id)!
+        4 * dueHits + 1.5 * newIds.length + family + (s.verified ? 0.5 : 0) - recent - (hard ? 2 : 0) + jitter.get(id)!
       if (!best || score > best.score) best = { s, score, newIds }
     }
     if (!best) break
+    if (isStruggling(stats.get(best.s.id))) struggling++
     pool.delete(best.s.id)
     for (const i of itemsOf(best.s)) covered.add(i)
     for (const i of best.newIds) introduced.add(i)

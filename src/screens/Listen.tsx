@@ -16,7 +16,7 @@ type Build =
 const LENGTHS = [15, 30]
 
 async function writeScenes(deck: Deck, ids: string[]): Promise<Scene[]> {
-  const byId = new Map(deck.sentences.map((s) => [s.id, s]))
+  const byId = new Map(deck.allSentences.map((s) => [s.id, s]))
   try {
     const r = await api('/api/scenes', {
       method: 'POST',
@@ -63,7 +63,7 @@ export function Listen({ deck }: { deck: Deck }) {
   const sayCount = [...pool.values()].filter((m) => m === 'say').length
 
   const make = async () => {
-    const byId = new Map(deck.sentences.map((s) => [s.id, s]))
+    const byId = new Map(deck.allSentences.map((s) => [s.id, s]))
     abort.current = new AbortController()
     try {
       setBuild({ step: 'writing' })

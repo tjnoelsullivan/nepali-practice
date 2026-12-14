@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { db, recordingBlob } from '../db'
+import { db, recordingBlob, setSentenceSkipped } from '../db'
 import { gradeEnglish, gradeNepali } from '../core/grade'
 import { recordAttempt } from '../core/record'
 import { formatDuration } from '../core/activity'
@@ -35,7 +35,7 @@ export function Practice({ deck }: { deck: Deck }) {
     return () => setStudying(false)
   }, [phase])
 
-  const byId = useMemo(() => new Map(deck.sentences.map((s) => [s.id, s])), [deck.sentences])
+  const byId = useMemo(() => new Map(deck.allSentences.map((s) => [s.id, s])), [deck.allSentences])
 
   // Celebrate the moment today's goal is reached during a session (once a day).
   const { days } = useDays()
@@ -69,7 +69,12 @@ export function Practice({ deck }: { deck: Deck }) {
   const start = () => {
     unlockAudio()
     const lastSeen = new Map([...deck.stats].map(([k, v]) => [k, new Date(v.lastSeen)]))
-    const q = buildSession(deck.sentences, deck.cards, new Date(), { size: 10, maxNewItems: 20, lastSeen })
+    const q = buildSession(deck.sentences, deck.cards, new Date(), {
+      size: 10,
+      maxNewItems: 20,
+      lastSeen,
+      stats: deck.stats,
+    })
     requeued.current = new Set()
     setQueue(q)
     setPos(0)
@@ -91,6 +96,17 @@ export function Practice({ deck }: { deck: Deck }) {
       setPhase('done')
       playSound('complete')
       if (nextResults.filter((x) => x.correct).length >= nextResults.length / 2) celebrate()
+      await deck.refresh()
+    } else setPos(pos + 1)
+  }
+
+  /** "Skip this sentence": out of practice until brought back from the Library. Not counted as an answer. */
+  const onSkip = async (item: SessionItem) => {
+    await setSentenceSkipped(db, item.sentenceId, true)
+    const q = [...queue.slice(0, pos + 1), ...queue.slice(pos + 1).filter((x) => x.sentenceId !== item.sentenceId)]
+    setQueue(q)
+    if (pos + 1 >= q.length) {
+      setPhase('done')
       await deck.refresh()
     } else setPos(pos + 1)
   }
@@ -190,6 +206,7 @@ export function Practice({ deck }: { deck: Deck }) {
         sentence={sentence}
         direction={item.direction}
         onDone={(r) => void onFinished(item, r)}
+        onSkip={() => void onSkip(item)}
         nextDev={next ? sentenceDevanagari(next) : ''}
         listenFirst={(deck.stats.get(sentence.id)?.npEnCorrect ?? 0) >= 2}
       />
@@ -209,12 +226,14 @@ function DrillCard({
   sentence,
   direction,
   onDone,
+  onSkip,
   nextDev,
   listenFirst,
 }: {
   sentence: Sentence
   direction: SessionItem['direction']
   onDone: (r: Result) => void
+  onSkip: () => void
   nextDev: string
   /** Translated correctly twice already: start with the text hidden. */
   listenFirst: boolean
@@ -573,7 +592,20 @@ function DrillCard({
           </div>
         </section>
       )}
+      <SkipSentence onSkip={onSkip} disabled={saving} />
     </>
+  )
+}
+
+/** Two taps, so a stray tap doesn't drop a sentence. */
+function SkipSentence({ onSkip, disabled }: { onSkip: () => void; disabled: boolean }) {
+  const [sure, setSure] = useState(false)
+  return (
+    <p className="center skip-sentence">
+      <button className="link-btn small" disabled={disabled} onClick={() => (sure ? onSkip() : setSure(true))}>
+        {sure ? 'Tap again to skip it (bring it back from Library)' : 'Too hard for now? Skip this sentence'}
+      </button>
+    </p>
   )
 }
 
