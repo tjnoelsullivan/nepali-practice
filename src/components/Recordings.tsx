@@ -52,7 +52,7 @@ export function Recordings({ deck }: { deck: Deck }) {
     return () => clearInterval(t)
   }, [compose?.rec])
 
-  const byId = new Map(deck.sentences.map((s) => [s.id, s]))
+  const byId = new Map(deck.allSentences.map((s) => [s.id, s]))
 
   const suggest = async () => {
     setSuggesting(true)

@@ -97,6 +97,25 @@ describe('buildSession', () => {
     const s = buildSession([mk('x', ['b']), mk('y', ['a'])], cards, now, { size: 1, random: rand })
     expect(s[0].sentenceId).toBe('y')
   })
+  it("doesn't let sentences you keep missing take over a session", () => {
+    const due = { ...createEmptyCard(now), state: 2, due: new Date('2026-11-30T00:00:00Z') }
+    const longItems = ['a', 'b', 'c', 'd', 'e', 'f']
+    const cards = new Map(longItems.map((i) => [i, due]))
+    for (const i of ['p', 'q', 'r', 's']) cards.set(i, due)
+    const sents = [
+      mk('long1', longItems),
+      mk('long2', longItems),
+      mk('long3', longItems),
+      mk('short1', ['p']),
+      mk('short2', ['q']),
+      mk('short3', ['r']),
+    ]
+    const stats = new Map(['long1', 'long2', 'long3'].map((id) => [id, { seen: 6, correct: 1 }]))
+    const s = buildSession(sents, cards, now, { size: 3, random: rand, stats })
+    expect(s.map((x) => x.sentenceId).sort()).toEqual(['short1', 'short2', 'short3'])
+    const all = buildSession(sents, cards, now, { size: 10, random: rand, stats })
+    expect(all.filter((x) => x.sentenceId.startsWith('long'))).toHaveLength(2)
+  })
   it('holds back sentences with too many new items when easier ones exist', () => {
     const s = buildSession([mk('hard', ['a', 'b', 'c']), mk('easy', ['d'])], new Map(), now, {
       random: rand,

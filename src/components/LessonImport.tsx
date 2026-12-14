@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { db, type Lesson } from '../db'
+import { db, setLessonPaused, type Lesson } from '../db'
 import { daysChanged } from '../core/tracker'
 import type { Deck } from '../hooks/useDeck'
 import { sentenceNepali } from '../core/types'
@@ -40,7 +40,7 @@ export function LessonImport({ deck }: { deck: Deck }) {
       if (!slides.length) throw new Error('No text found in this file.')
       setState({ step: 'asking', name: file.name, slides: slides.length, started: Date.now() })
       const res = await requestLesson(file, slides, { items: [...deck.items.values()] })
-      const draft = buildDraft(res, file.name, { items: deck.items, sentences: deck.sentences })
+      const draft = buildDraft(res, file.name, { items: deck.items, sentences: deck.allSentences })
       const chosen = new Set(draft.sentences.filter((s) => !draft.duplicates.has(s.id)).map((s) => s.id))
       setState({ step: 'preview', draft, chosen })
     } catch (e) {
@@ -73,6 +73,26 @@ export function LessonImport({ deck }: { deck: Deck }) {
     if (chosen.has(id)) chosen.delete(id)
     else chosen.add(id)
     setState({ ...state, chosen })
+  }
+
+  const togglePause = async (l: Lesson) => {
+    await setLessonPaused(db, l.id, !l.paused)
+    await loadLessons()
+    await deck.refresh()
+  }
+
+  /** How it's going with a lesson's sentences, so a too-hard one is easy to spot. */
+  const lessonScore = (l: Lesson) => {
+    let seen = 0
+    let correct = 0
+    for (const id of l.sentenceIds) {
+      const st = deck.stats.get(id)
+      if (st) {
+        seen += st.seen
+        correct += st.correct
+      }
+    }
+    return seen ? `${Math.round((100 * correct) / seen)}% right` : 'not practiced yet'
   }
 
   const openQuestions = lessons.flatMap((l) => l.questions.map((q) => ({ q, title: l.title })))
@@ -125,16 +145,23 @@ export function LessonImport({ deck }: { deck: Deck }) {
         <div className="lesson-list">
           <p className="eyebrow">Imported</p>
           {lessons.map((l) => (
-            <div key={l.id} className="row">
+            <div key={l.id} className={'row' + (l.paused ? ' paused' : '')}>
               <div>
                 <div className="row-np">{l.title}</div>
                 <div className="muted small">
                   {new Date(l.importedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ·{' '}
-                  {l.sentenceIds.length} sentences
+                  {l.sentenceIds.length} sentences · {l.paused ? 'paused' : lessonScore(l)}
                 </div>
               </div>
+              <button className="ghost tiny" onClick={() => void togglePause(l)}>
+                {l.paused ? 'Resume' : 'Pause'}
+              </button>
             </div>
           ))}
+          <p className="muted small">
+            Pause a lesson that's too advanced for now. Its sentences stop coming up in practice and Listen, and your
+            progress is kept for when you resume it.
+          </p>
         </div>
       )}
       {openQuestions.length > 0 && (

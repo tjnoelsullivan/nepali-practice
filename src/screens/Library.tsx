@@ -5,14 +5,20 @@ import { Recordings } from '../components/Recordings'
 import { Backup, TutorCheck } from '../components/Safety'
 import { DailyEmail } from '../components/DailyEmail'
 import { VoiceSettings } from '../components/VoiceSettings'
+import { db, setSentenceSkipped } from '../db'
 import { sentenceDevanagari, sentenceNepali } from '../core/types'
 import { speak, unlockAudio } from '../voice/tts'
 import type { Deck } from '../hooks/useDeck'
 
 export function Library({ deck }: { deck: Deck }) {
-  const [tab, setTab] = useState<'sentences' | 'words'>('sentences')
+  const [tab, setTab] = useState<'sentences' | 'words' | 'skipped'>('sentences')
   const items = [...deck.items.values()].sort((a, b) => a.np.localeCompare(b.np))
-  const unverified = deck.sentences.filter((s) => !s.verified).length
+  const unverified = deck.allSentences.filter((s) => !s.verified).length
+  const skipped = deck.allSentences.filter((s) => deck.skipped.has(s.id))
+  const bringBack = async (id: string) => {
+    await setSentenceSkipped(db, id, false)
+    await deck.refresh()
+  }
 
   return (
     <>
@@ -23,11 +29,16 @@ export function Library({ deck }: { deck: Deck }) {
 
       <div className="segmented" role="tablist">
         <button role="tab" aria-selected={tab === 'sentences'} className={tab === 'sentences' ? 'on' : ''} onClick={() => setTab('sentences')}>
-          Sentences · {deck.sentences.length}
+          Sentences · {deck.allSentences.length}
         </button>
         <button role="tab" aria-selected={tab === 'words'} className={tab === 'words' ? 'on' : ''} onClick={() => setTab('words')}>
           Words & grammar · {items.length}
         </button>
+        {(skipped.length > 0 || tab === 'skipped') && (
+          <button role="tab" aria-selected={tab === 'skipped'} className={tab === 'skipped' ? 'on' : ''} onClick={() => setTab('skipped')}>
+            Skipped · {skipped.length}
+          </button>
+        )}
       </div>
 
       {(unverified > 0 || deck.flagCount > 0) && (
@@ -36,12 +47,28 @@ export function Library({ deck }: { deck: Deck }) {
         </p>
       )}
 
-      {tab === 'sentences' ? (
+      {tab === 'skipped' ? (
         <section className="card list">
-          {deck.sentences.map((s) => (
+          {skipped.length === 0 && <p className="muted">Nothing skipped.</p>}
+          {skipped.map((s) => (
+            <div key={s.id} className="row">
+              <div>
+                <div className="row-np">{sentenceNepali(s)}</div>
+                <div className="muted small">{s.en}</div>
+              </div>
+              <button className="ghost tiny" onClick={() => void bringBack(s.id)}>
+                Bring back
+              </button>
+            </div>
+          ))}
+          <p className="muted small">Skipped sentences don't come up in practice. Bring one back any time.</p>
+        </section>
+      ) : tab === 'sentences' ? (
+        <section className="card list">
+          {deck.allSentences.map((s) => (
             <div
               key={s.id}
-              className="row tappable"
+              className={'row tappable' + (deck.skipped.has(s.id) || deck.paused.has(s.id) ? ' set-aside' : '')}
               onClick={() => {
                 unlockAudio()
                 speak(sentenceDevanagari(s)).catch(() => {})
@@ -51,7 +78,13 @@ export function Library({ deck }: { deck: Deck }) {
                 <div className="row-np">{sentenceNepali(s)}</div>
                 <div className="muted small">{s.en}</div>
               </div>
-              {!s.verified && <span className="chip warn">Unverified</span>}
+              {deck.skipped.has(s.id) ? (
+                <span className="chip">Skipped</span>
+              ) : deck.paused.has(s.id) ? (
+                <span className="chip">Paused</span>
+              ) : (
+                !s.verified && <span className="chip warn">Unverified</span>
+              )}
             </div>
           ))}
         </section>
@@ -81,7 +114,7 @@ export function Library({ deck }: { deck: Deck }) {
 
       <DailyEmail />
 
-      <p className="muted small center">Version 1.2 · Tap a sentence to hear it</p>
+      <p className="muted small center">Version 1.3 · Tap a sentence to hear it</p>
     </>
   )
 }

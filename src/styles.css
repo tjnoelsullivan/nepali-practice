@@ -1183,3 +1183,23 @@ button {
 .duo-xp .big {
   font-size: 18px;
 }
+
+/* Set-aside material: paused lessons and skipped sentences */
+.row.paused > div:first-child,
+.row.set-aside > div:first-child {
+  opacity: 0.5;
+}
+.skip-sentence {
+  margin: 14px 0 0;
+}
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 6px 8px;
+  color: var(--muted, #888);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
