@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Card } from 'ts-fsrs'
+import type { Card, Grade } from 'ts-fsrs'
+import { review } from './core/schedule'
 import { dayKey, type DayRecord } from './core/activity'
 import type { Flag, Item, ReviewRecord, Sentence, StoredCard } from './core/types'
 
@@ -186,4 +187,29 @@ export function recordingBlob(r: Recording): Blob {
     recordingBlobs.set(r.id, b)
   }
   return b
+}
+
+const FORM_CARDS = 'formCards'
+
+/** Spaced-repetition cards for single verb forms ("f:khaanchhau"), kept apart from the word/grammar cards. */
+export async function loadFormCards(d: SaathiDB): Promise<Map<string, Card>> {
+  const row = await d.meta.get(FORM_CARDS)
+  const obj = (row?.value ?? {}) as Record<string, Card>
+  // Dates may come back as strings after a restore.
+  return new Map(
+    Object.entries(obj).map(([k, c]) => [
+      k,
+      { ...c, due: new Date(c.due), last_review: c.last_review ? new Date(c.last_review) : undefined } as Card,
+    ]),
+  )
+}
+
+/** Save one conjugation drill: update each form's card and count it as an answer for the day. */
+export async function recordFormDrill(d: SaathiDB, grades: Map<string, Grade>, now = new Date()) {
+  await d.transaction('rw', [d.meta, d.days], async () => {
+    const cards = await loadFormCards(d)
+    for (const [key, g] of grades) cards.set(key, review(cards.get(key), g, now))
+    await d.meta.put({ key: FORM_CARDS, value: Object.fromEntries(cards) })
+    await addToDay(d, dayKey(now), { answers: 1 })
+  })
 }
