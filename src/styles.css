@@ -1203,3 +1203,138 @@ button {
   font-size: 13px;
   cursor: pointer;
 }
+
+/* Verb conjugation drills */
+.verb-chip {
+  background: rgba(255, 200, 87, 0.18);
+  color: var(--sun);
+}
+.verb-hint {
+  margin: 4px 0 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.verb-hint strong {
+  color: var(--text);
+  font-weight: 700;
+  margin-right: 4px;
+}
+.verb-form {
+  font-size: 30px;
+  font-weight: 800;
+}
+.match-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+.match-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.match-tile {
+  min-height: 54px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1.5px solid var(--card-border);
+  background: rgba(255, 247, 234, 0.05);
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+  transition: transform 0.12s, background 0.15s, border-color 0.15s, opacity 0.2s;
+}
+.match-tile.np {
+  font-weight: 700;
+  font-size: 17px;
+}
+.match-tile:active {
+  transform: scale(0.97);
+}
+.match-tile.picked {
+  border-color: var(--sun);
+  background: rgba(255, 200, 87, 0.16);
+}
+.match-tile.done {
+  border-color: rgba(59, 178, 115, 0.55);
+  background: rgba(59, 178, 115, 0.14);
+  color: #6fe0a3;
+  opacity: 0.65;
+}
+.match-tile.oops {
+  border-color: rgba(224, 75, 75, 0.8);
+  background: rgba(224, 75, 75, 0.2);
+  animation: shake 0.3s;
+}
+@keyframes shake {
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+.cloze-line {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.6;
+  margin: 6px 0 4px;
+}
+.cloze-line .blank {
+  display: inline-block;
+  min-width: 90px;
+  border-bottom: 2px dashed var(--sun);
+  text-align: center;
+}
+.cloze-line .blank.filled {
+  color: var(--sun);
+  border-bottom-style: solid;
+}
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--card-border);
+  background: rgba(255, 247, 234, 0.05);
+  text-align: left;
+  font-size: 17px;
+}
+.choice span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.choice.right {
+  border-color: rgba(59, 178, 115, 0.7);
+  background: rgba(59, 178, 115, 0.16);
+}
+.choice.wrong {
+  border-color: rgba(224, 75, 75, 0.7);
+  background: rgba(224, 75, 75, 0.15);
+}
+.choice.dim {
+  opacity: 0.55;
+}
+.feedback-inline .eyebrow {
+  margin-bottom: 2px;
+}
+.feedback-inline.good .eyebrow {
+  color: #6fe0a3;
+}
+.feedback-inline.bad .eyebrow {
+  color: #ff8a8a;
+}
+.example em {
+  font-style: normal;
+  color: var(--text);
+}
+.prompt.cloze-en {
+  font-size: 22px;
+}
+.verb-drill .btn-row {
+  scroll-margin-bottom: calc(110px + var(--safe-bottom));
+}

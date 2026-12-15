@@ -114,7 +114,7 @@ export function Library({ deck }: { deck: Deck }) {
 
       <DailyEmail />
 
-      <p className="muted small center">Version 1.3 · Tap a sentence to hear it</p>
+      <p className="muted small center">Version 1.4 · Tap a sentence to hear it</p>
     </>
   )
 }

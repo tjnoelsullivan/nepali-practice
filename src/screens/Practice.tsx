@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { db, recordingBlob, setSentenceSkipped } from '../db'
+import { db, loadFormCards, recordingBlob, setSentenceSkipped } from '../db'
+import { buildDrills, mixIn, verbForms, type Step } from '../core/conjugation'
+import { ConjugationDrill } from '../components/ConjugationDrill'
 import { gradeEnglish, gradeNepali } from '../core/grade'
 import { recordAttempt } from '../core/record'
 import { formatDuration } from '../core/activity'
@@ -21,11 +23,11 @@ import { useDays } from '../core/tracker'
 
 type Phase = 'start' | 'drill' | 'done'
 
-type Result = { sentence: Sentence; correct: boolean; hinted: number }
+type Result = { sentence?: Sentence; correct: boolean; hinted: number }
 
 export function Practice({ deck }: { deck: Deck }) {
   const [phase, setPhase] = useState<Phase>('start')
-  const [queue, setQueue] = useState<SessionItem[]>([])
+  const [queue, setQueue] = useState<Step[]>([])
   const [pos, setPos] = useState(0)
   const [results, setResults] = useState<Result[]>([])
   const requeued = useRef(new Set<string>())
@@ -66,7 +68,7 @@ export function Practice({ deck }: { deck: Deck }) {
     return { due, learning, newItems }
   }, [deck.cards, deck.items])
 
-  const start = () => {
+  const start = async () => {
     unlockAudio()
     const lastSeen = new Map([...deck.stats].map(([k, v]) => [k, new Date(v.lastSeen)]))
     const q = buildSession(deck.sentences, deck.cards, new Date(), {
@@ -75,21 +77,25 @@ export function Practice({ deck }: { deck: Deck }) {
       lastSeen,
       stats: deck.stats,
     })
+    // Verb drills: forms from verified sentences in practice (no paused lessons) that you've already seen.
+    const forms = verbForms(deck.sentences, deck.items, (id) => (deck.stats.get(id)?.seen ?? 0) > 0)
+    const drills = buildDrills(forms, byId, await loadFormCards(db), new Date(), { count: q.length >= 6 ? 3 : 1 })
+    const steps = mixIn(q, drills)
     requeued.current = new Set()
-    setQueue(q)
+    setQueue(steps)
     setPos(0)
     setResults([])
-    setPhase(q.length ? 'drill' : 'done')
+    setPhase(steps.length ? 'drill' : 'done')
   }
 
-  const onFinished = async (item: SessionItem, r: Result) => {
+  const onFinished = async (item: SessionItem | null, r: Result) => {
     daysChanged()
     const nextResults = [...results, r]
     setResults(nextResults)
     let q = queue
-    if (!r.correct && !requeued.current.has(item.sentenceId)) {
+    if (item && !r.correct && !requeued.current.has(item.sentenceId)) {
       requeued.current.add(item.sentenceId)
-      q = [...queue, { sentenceId: item.sentenceId, direction: item.direction }]
+      q = [...queue, { kind: 'sentence', item: { sentenceId: item.sentenceId, direction: item.direction } }]
       setQueue(q)
     }
     if (pos + 1 >= q.length) {
@@ -103,7 +109,10 @@ export function Practice({ deck }: { deck: Deck }) {
   /** "Skip this sentence": out of practice until brought back from the Library. Not counted as an answer. */
   const onSkip = async (item: SessionItem) => {
     await setSentenceSkipped(db, item.sentenceId, true)
-    const q = [...queue.slice(0, pos + 1), ...queue.slice(pos + 1).filter((x) => x.sentenceId !== item.sentenceId)]
+    const q = [
+      ...queue.slice(0, pos + 1),
+      ...queue.slice(pos + 1).filter((x) => x.kind !== 'sentence' || x.item.sentenceId !== item.sentenceId),
+    ]
     setQueue(q)
     if (pos + 1 >= q.length) {
       setPhase('done')
@@ -136,12 +145,12 @@ export function Practice({ deck }: { deck: Deck }) {
             </div>
           </div>
         </section>
-        <button className="cta" onClick={start}>
+        <button className="cta" onClick={() => void start()}>
           <span>Start session</span>
           <Arrow />
         </button>
         <p className="muted small center">
-          About 10 sentences. Tap a word if you're stuck; hinted words come back sooner.
+          About 10 sentences, with a few verb drills mixed in. Tap a word if you're stuck; hinted words come back sooner.
         </p>
       </>
     )
@@ -186,10 +195,10 @@ export function Practice({ deck }: { deck: Deck }) {
     )
   }
 
-  const item = queue[pos]
-  const sentence = byId.get(item.sentenceId)!
-  const next = queue[pos + 1] && byId.get(queue[pos + 1].sentenceId)
-  return (
+  const step = queue[pos]
+  const after = queue.slice(pos + 1).find((x) => x.kind === 'sentence')
+  const next = after?.kind === 'sentence' ? byId.get(after.item.sentenceId) : undefined
+  const dots = (
     <>
       {goalToast && (
         <div className="goal-toast" role="status">
@@ -201,6 +210,21 @@ export function Practice({ deck }: { deck: Deck }) {
           <span key={i} className={i <= pos ? 'on' : ''} />
         ))}
       </div>
+    </>
+  )
+  if (step.kind === 'drill') {
+    return (
+      <>
+        {dots}
+        <ConjugationDrill key={pos + ':drill'} drill={step.drill} onDone={(r) => void onFinished(null, { ...r, hinted: 0 })} />
+      </>
+    )
+  }
+  const item = step.item
+  const sentence = byId.get(item.sentenceId)!
+  return (
+    <>
+      {dots}
       <DrillCard
         key={pos + ':' + item.sentenceId}
         sentence={sentence}

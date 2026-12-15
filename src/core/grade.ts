@@ -38,7 +38,7 @@ export function editDistance(a: string, b: string): number {
  * Romanized Nepali is spelled loosely. Treat small differences as a typo:
  * long/short vowels (aa/a, ii/i, uu/u), chh/ch, and one stray letter in words of 4+ letters.
  */
-function loosen(t: string): string {
+export function loosen(t: string): string {
   return t.replace(/aa/g, 'a').replace(/ii/g, 'i').replace(/ee/g, 'i').replace(/uu/g, 'u').replace(/oo/g, 'u').replace(/chh/g, 'ch').replace(/w/g, 'v')
 }
 
