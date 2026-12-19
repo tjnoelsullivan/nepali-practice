@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Card } from 'ts-fsrs'
-import { db, loadCards, loadSetAside, type SentenceStat } from '../db'
+import { db, loadCards, loadSetAside, loadUsefulness, type SentenceStat, type Usefulness } from '../db'
 import type { Item, Sentence } from '../core/types'
 
 export type Deck = {
@@ -14,6 +14,8 @@ export type Deck = {
   skipped: Set<string>
   /** Sentence ids in a paused lesson. */
   paused: Set<string>
+  /** Sentences marked very useful ('high') or not very useful ('low'). */
+  usefulness: Map<string, Usefulness>
   cards: Map<string, Card>
   stats: Map<string, SentenceStat>
   reviewsToday: number
@@ -35,6 +37,7 @@ export function useDeck(): Deck {
     allSentences: [],
     skipped: new Set(),
     paused: new Set(),
+    usefulness: new Map(),
     cards: new Map(),
     stats: new Map(),
     reviewsToday: 0,
@@ -42,7 +45,7 @@ export function useDeck(): Deck {
   })
 
   const refresh = useCallback(async () => {
-    const [items, allSentences, cards, stats, reviewsToday, flagCount, setAside] = await Promise.all([
+    const [items, allSentences, cards, stats, reviewsToday, flagCount, setAside, usefulness] = await Promise.all([
       db.items.toArray(),
       db.sentences.toArray(),
       loadCards(db),
@@ -50,6 +53,7 @@ export function useDeck(): Deck {
       db.reviews.where('at').aboveOrEqual(startOfToday()).count(),
       db.flags.count(),
       loadSetAside(db),
+      loadUsefulness(db),
     ])
     const { skipped, paused } = setAside
     setState({
@@ -59,6 +63,7 @@ export function useDeck(): Deck {
       allSentences,
       skipped,
       paused,
+      usefulness,
       cards,
       stats: new Map(stats.map((s) => [s.sentenceId, s])),
       reviewsToday,

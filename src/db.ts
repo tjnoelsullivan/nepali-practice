@@ -213,3 +213,24 @@ export async function recordFormDrill(d: SaathiDB, grades: Map<string, Grade>, n
     await addToDay(d, dayKey(now), { answers: 1 })
   })
 }
+
+const USEFULNESS = 'sentenceUsefulness'
+
+/** "Very useful" sentences come up more often in practice; "not very useful" ones less often (but still come up). */
+export type Usefulness = 'high' | 'low'
+
+export async function loadUsefulness(d: SaathiDB): Promise<Map<string, Usefulness>> {
+  const row = await d.meta.get(USEFULNESS)
+  const obj = (row?.value ?? {}) as Record<string, Usefulness>
+  return new Map(Object.entries(obj).filter(([, v]) => v === 'high' || v === 'low'))
+}
+
+/** Mark a sentence as very useful ('high'), not very useful ('low'), or clear the mark (null). */
+export async function setSentenceUsefulness(d: SaathiDB, sentenceId: string, value: Usefulness | null) {
+  await d.transaction('rw', d.meta, async () => {
+    const cur = await loadUsefulness(d)
+    if (value) cur.set(sentenceId, value)
+    else cur.delete(sentenceId)
+    await d.meta.put({ key: USEFULNESS, value: Object.fromEntries(cur) })
+  })
+}

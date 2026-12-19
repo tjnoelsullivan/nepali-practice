@@ -137,6 +137,43 @@ describe('buildSession', () => {
     const s = buildSession([mk('a', ['x']), mk('b', ['y'], ['wife'])], new Map(), now, { size: 1, random: rand })
     expect(s[0].sentenceId).toBe('b')
   })
+  it('brings up very useful sentences more and not very useful ones less', () => {
+    const learned = { ...createEmptyCard(now), state: 2, due: new Date('2026-12-20T00:00:00Z') }
+    const cards = new Map([['a', learned], ['c', learned]])
+    const usefulness = new Map<string, 'high' | 'low'>([['fav', 'high'], ['meh', 'low']])
+    // A starred sentence with nothing due beats a plain one with nothing due...
+    expect(buildSession([mk('plain', ['a']), mk('fav', ['c'])], cards, now, { size: 1, random: rand, usefulness })[0].sentenceId).toBe('fav')
+    // ...and a "not very useful" one loses to a plain one.
+    expect(buildSession([mk('meh', ['c']), mk('plain', ['a'])], cards, now, { size: 1, random: rand, usefulness })[0].sentenceId).toBe('plain')
+  })
+  it('saves room for very useful sentences and caps not very useful ones', () => {
+    const due = { ...createEmptyCard(now), state: 2, due: new Date('2026-11-30T00:00:00Z') }
+    const learned = { ...createEmptyCard(now), state: 2, due: new Date('2026-12-20T00:00:00Z') }
+    const cards = new Map<string, typeof due>()
+    const sents: Sentence[] = []
+    for (let i = 0; i < 6; i++) {
+      cards.set('d' + i, due)
+      cards.set('e' + i, due)
+      sents.push(mk('busy' + i, ['d' + i, 'e' + i]))
+    }
+    for (let i = 0; i < 4; i++) {
+      cards.set('f' + i, learned)
+      sents.push(mk('fav' + i, ['f' + i]))
+      cards.set('m' + i, learned)
+      sents.push(mk('meh' + i, ['m' + i]))
+    }
+    const usefulness = new Map<string, 'high' | 'low'>()
+    for (let i = 0; i < 4; i++) {
+      usefulness.set('fav' + i, 'high')
+      usefulness.set('meh' + i, 'low')
+    }
+    // Busy sentences (two due words) outscore starred ones, but 2 starred still make a 4-sentence session.
+    const s = buildSession(sents, cards, now, { size: 4, random: rand, usefulness, minUseful: 2 })
+    expect(s.filter((x) => x.sentenceId.startsWith('fav'))).toHaveLength(2)
+    const all = buildSession(sents, cards, now, { size: 20, random: rand, usefulness })
+    expect(all.filter((x) => x.sentenceId.startsWith('meh'))).toHaveLength(2)
+    expect(all.filter((x) => x.sentenceId.startsWith('fav'))).toHaveLength(4)
+  })
 })
 
 describe('recordings in sessions', async () => {

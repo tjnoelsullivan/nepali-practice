@@ -5,7 +5,7 @@ import { Recordings } from '../components/Recordings'
 import { Backup, TutorCheck } from '../components/Safety'
 import { DailyEmail } from '../components/DailyEmail'
 import { VoiceSettings } from '../components/VoiceSettings'
-import { db, setSentenceSkipped } from '../db'
+import { db, setSentenceSkipped, setSentenceUsefulness, type Usefulness } from '../db'
 import { sentenceDevanagari, sentenceNepali } from '../core/types'
 import { speak, unlockAudio } from '../voice/tts'
 import type { Deck } from '../hooks/useDeck'
@@ -15,6 +15,13 @@ export function Library({ deck }: { deck: Deck }) {
   const items = [...deck.items.values()].sort((a, b) => a.np.localeCompare(b.np))
   const unverified = deck.allSentences.filter((s) => !s.verified).length
   const skipped = deck.allSentences.filter((s) => deck.skipped.has(s.id))
+  const mark = async (id: string, v: Usefulness | null) => {
+    await setSentenceUsefulness(db, id, v)
+    await deck.refresh()
+  }
+  // Tap cycles: no mark -> very useful -> not very useful -> no mark.
+  const nextMark = (v: Usefulness | undefined): Usefulness | null => (!v ? 'high' : v === 'high' ? 'low' : null)
+  const useful = deck.allSentences.filter((s) => deck.usefulness.get(s.id) === 'high').length
   const bringBack = async (id: string) => {
     await setSentenceSkipped(db, id, false)
     await deck.refresh()
@@ -40,6 +47,13 @@ export function Library({ deck }: { deck: Deck }) {
           </button>
         )}
       </div>
+
+      {tab === 'sentences' && (
+        <p className="muted small">
+          Tap ☆ to mark a sentence you'll use a lot (it comes up more), tap again for "not very useful" (it comes up
+          less).{useful > 0 && ` ${useful} marked very useful.`}
+        </p>
+      )}
 
       {(unverified > 0 || deck.flagCount > 0) && (
         <p className="muted small">
@@ -78,13 +92,19 @@ export function Library({ deck }: { deck: Deck }) {
                 <div className="row-np">{sentenceNepali(s)}</div>
                 <div className="muted small">{s.en}</div>
               </div>
-              {deck.skipped.has(s.id) ? (
-                <span className="chip">Skipped</span>
-              ) : deck.paused.has(s.id) ? (
-                <span className="chip">Paused</span>
-              ) : (
-                !s.verified && <span className="chip warn">Unverified</span>
-              )}
+              <div className="row-end">
+                {deck.skipped.has(s.id) ? (
+                  <span className="chip">Skipped</span>
+                ) : deck.paused.has(s.id) ? (
+                  <span className="chip">Paused</span>
+                ) : (
+                  !s.verified && <span className="chip warn">Unverified</span>
+                )}
+                <UseMark
+                  value={deck.usefulness.get(s.id)}
+                  onTap={() => void mark(s.id, nextMark(deck.usefulness.get(s.id)))}
+                />
+              </div>
             </div>
           ))}
         </section>
@@ -114,7 +134,24 @@ export function Library({ deck }: { deck: Deck }) {
 
       <DailyEmail />
 
-      <p className="muted small center">Version 1.4 · Tap a sentence to hear it</p>
+      <p className="muted small center">Version 1.5 · Tap a sentence to hear it</p>
     </>
+  )
+}
+
+function UseMark({ value, onTap }: { value: Usefulness | undefined; onTap: () => void }) {
+  const label = value === 'high' ? 'Very useful' : value === 'low' ? 'Not very useful' : 'Mark as useful'
+  return (
+    <button
+      className={'use-mark' + (value ? ' ' + value : '')}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        onTap()
+      }}
+    >
+      {value === 'high' ? '★' : value === 'low' ? '↓' : '☆'}
+    </button>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { db, loadFormCards, recordingBlob, setSentenceSkipped } from '../db'
+import { db, loadFormCards, recordingBlob, setSentenceSkipped, setSentenceUsefulness, type Usefulness } from '../db'
 import { buildDrills, mixIn, verbForms, type Step } from '../core/conjugation'
 import { ConjugationDrill } from '../components/ConjugationDrill'
 import { gradeEnglish, gradeNepali } from '../core/grade'
@@ -76,6 +76,7 @@ export function Practice({ deck }: { deck: Deck }) {
       maxNewItems: 20,
       lastSeen,
       stats: deck.stats,
+      usefulness: deck.usefulness,
     })
     // Verb drills: forms from verified sentences in practice (no paused lessons) that you've already seen.
     const forms = verbForms(deck.sentences, deck.items, (id) => (deck.stats.get(id)?.seen ?? 0) > 0)
@@ -231,6 +232,11 @@ export function Practice({ deck }: { deck: Deck }) {
         direction={item.direction}
         onDone={(r) => void onFinished(item, r)}
         onSkip={() => void onSkip(item)}
+        usefulness={deck.usefulness.get(sentence.id) ?? null}
+        onMark={async (v) => {
+          await setSentenceUsefulness(db, sentence.id, v)
+          await deck.refresh()
+        }}
         nextDev={next ? sentenceDevanagari(next) : ''}
         listenFirst={(deck.stats.get(sentence.id)?.npEnCorrect ?? 0) >= 2}
       />
@@ -251,6 +257,8 @@ function DrillCard({
   direction,
   onDone,
   onSkip,
+  usefulness,
+  onMark,
   nextDev,
   listenFirst,
 }: {
@@ -258,6 +266,8 @@ function DrillCard({
   direction: SessionItem['direction']
   onDone: (r: Result) => void
   onSkip: () => void
+  usefulness: Usefulness | null
+  onMark: (v: Usefulness | null) => Promise<void>
   nextDev: string
   /** Translated correctly twice already: start with the text hidden. */
   listenFirst: boolean
@@ -616,8 +626,36 @@ function DrillCard({
           </div>
         </section>
       )}
+      <UsefulnessToggle value={usefulness} onMark={onMark} />
       <SkipSentence onSkip={onSkip} disabled={saving} />
     </>
+  )
+}
+
+/** Mark a sentence as one you'll use a lot (comes up more) or rarely (comes up less). Tap again to clear. */
+export function UsefulnessToggle({
+  value,
+  onMark,
+}: {
+  value: Usefulness | null
+  onMark: (v: Usefulness | null) => Promise<void>
+}) {
+  // Shown right away so a tap feels instant; saved in the background. The card is remounted per sentence.
+  const [shown, setShown] = useState(value)
+  const tap = (v: Usefulness) => {
+    const next = shown === v ? null : v
+    setShown(next)
+    void onMark(next)
+  }
+  return (
+    <div className="usefulness" role="group" aria-label="How useful is this sentence?">
+      <button className={'use-btn' + (shown === 'high' ? ' on' : '')} aria-pressed={shown === 'high'} onClick={() => tap('high')}>
+        {shown === 'high' ? '★' : '☆'} I'll use this a lot
+      </button>
+      <button className={'use-btn' + (shown === 'low' ? ' on low' : '')} aria-pressed={shown === 'low'} onClick={() => tap('low')}>
+        Not very useful
+      </button>
+    </div>
   )
 }
 
