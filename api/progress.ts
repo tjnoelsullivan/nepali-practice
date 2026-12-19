@@ -1,9 +1,9 @@
 // The app syncs its daily totals here (they otherwise live only on the phone), and saves the
 // daily-email settings. GET returns the settings and email status for Library > Settings.
-//   POST /api/progress  { days?: SyncedDay[], goalMs?: number, settings?: Partial<ReportSettings> }
+//   POST /api/progress  { days?: SyncedDay[], goalMs?: number, weekGoalMs?: number, settings?: Partial<ReportSettings> }
 import { denied, json } from './_shared.js'
 import { mailer } from './_mail.js'
-import { DEFAULT_SETTINGS, EMAIL, type ReportSettings, type Snapshot, type SyncedDay } from './_report.js'
+import { DEFAULT_SETTINGS, EMAIL, XP_PACE_CHOICES, type ReportSettings, type Snapshot, type SyncedDay } from './_report.js'
 import { DUO_USER } from './_duo.js'
 import { getJson, setJson, storeConfigured, storeEnvNames } from './_store.js'
 
@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<Response> {
   const no = denied(request)
   if (no) return no
   if (!storeConfigured()) return json({ error: 'store-not-configured', found: storeEnvNames(), env: process.env.VERCEL_ENV ?? null }, 503)
-  let b: { days?: unknown; goalMs?: unknown; settings?: Record<string, unknown> }
+  let b: { days?: unknown; goalMs?: unknown; weekGoalMs?: unknown; settings?: Record<string, unknown> }
   try {
     b = await request.json()
   } catch {
@@ -62,7 +62,12 @@ export async function POST(request: Request): Promise<Response> {
 
   const days = cleanDays(b.days)
   if (days) {
-    const snap: Snapshot = { days, goalMs: num(b.goalMs, DAY_MS) || 15 * 60_000, syncedAt: new Date().toISOString() }
+    const snap: Snapshot = {
+      days,
+      goalMs: num(b.goalMs, DAY_MS) || 15 * 60_000,
+      weekGoalMs: num(b.weekGoalMs, 7 * DAY_MS) || undefined,
+      syncedAt: new Date().toISOString(),
+    }
     await setJson('snapshot', snap)
   }
 
@@ -77,6 +82,7 @@ export async function POST(request: Request): Promise<Response> {
     if (typeof s.learner === 'string') next.learner = s.learner.trim().slice(0, 40)
     if (s.slot === 'morning' || s.slot === 'evening') next.slot = s.slot
     if (typeof s.tz === 'string' && validTz(s.tz)) next.tz = s.tz
+    if (typeof s.xpPerMin === 'number' && XP_PACE_CHOICES.includes(s.xpPerMin)) next.xpPerMin = s.xpPerMin
     if (typeof s.duoUser === 'string') {
       const u = s.duoUser.trim().replace(/^@/, '')
       if (u && !DUO_USER.test(u)) return json({ error: 'bad-duo-user' }, 400)

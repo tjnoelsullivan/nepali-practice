@@ -35,20 +35,22 @@ describe('duolingo', () => {
   const base = { course: 'Spanish', streak: 13, practiced: true, xp: 120, exact: true, since: '2026-12-12T05:10:00Z' }
 
   it('estimates her time from XP', () => {
-    expect(xpMinutes(120)).toBe(30)
-    expect(xpMinutes(10)).toBe(3)
+    expect(xpMinutes(120)).toBe(15)
+    expect(xpMinutes(20)).toBe(3)
     expect(xpMinutes(1)).toBe(1)
+    expect(xpMinutes(120, 4)).toBe(30)
     const r = buildReport(S, null, '2026-12-12', true, base)
-    expect(r.subject).toBe('Saathi Sat Dec 12: TJ ❌ · Chunu ✅ ~30 min')
-    expect(r.text).toContain('✅ Chunu practiced Spanish on Duolingo on Saturday: +120 XP, about 30 min.')
+    expect(r.subject).toBe('Saathi Sat Dec 12: TJ ❌ · Chunu ✅ ~15 min')
+    expect(r.text).toContain('✅ Chunu practiced Spanish on Duolingo on Saturday: +120 XP, about 15 min.')
     expect(r.text).toContain('Duolingo streak: 13 days.')
-    expect(r.text).toContain('about 4 XP a minute')
+    expect(r.text).toContain('about 8 XP a minute')
+    expect(buildReport({ ...S, xpPerMin: 12 }, null, '2026-12-12', true, base).text).toContain('+120 XP, about 10 min')
     expect(r.html).toContain('Chunu · Spanish')
   })
 
   it('says when the XP count only started partway through the day', () => {
     const r = buildReport(S, null, '2026-12-12', true, { ...base, exact: false, since: '2026-12-12T15:00:00Z' })
-    expect(r.text).toContain('at least +120 XP since 10:00 am, about 30+ min')
+    expect(r.text).toContain('at least +120 XP since 10:00 am, about 15+ min')
   })
 
   it('handles a missed day and a first night with no baseline', () => {
@@ -60,5 +62,17 @@ describe('duolingo', () => {
 
   it('leaves her out when Duolingo is off or down', () => {
     expect(buildReport(S, null, '2026-12-12', true).text).not.toContain('Duolingo')
+  })
+
+  it('tracks her toward the weekly goal from XP', () => {
+    // Sunday night, 1,200 XP since Monday = 150 min at 8 XP/min, against a 5-hour goal.
+    const week = { xp: 1200, exact: true, from: '2026-12-14' }
+    const r = buildReport(S, null, '2026-12-20', true, { ...base, week })
+    expect(r.text).toContain('Weekly goal · 5 hours each')
+    expect(r.text).toContain('❌ Chunu: about 2.5 of 5 hours (50%)')
+    // Midweek with a baseline only from Wednesday: a minimum.
+    const mid = buildReport(S, null, '2026-12-17', true, { ...base, week: { xp: 2400, exact: false, from: '2026-12-16' } })
+    expect(mid.text).toContain('✅ Chunu: at least 5 of 5 hours since Wednesday (100%)')
+    expect(mid.text).toContain('3 days left. To get there: TJ about 100 min a day.')
   })
 })

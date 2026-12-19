@@ -5,12 +5,14 @@ import { api } from '../voice/api'
 // username is saved in Library > Daily email. Shows the last good answer when offline or when
 // Duolingo's unofficial feed is down.
 
-type Duo = {
+export type Duo = {
   name: string
   today: string
   state: 'done' | 'pending' | 'lost'
   streak: number
   stats: { course: string; totalXp: number; fetchedAt: string }
+  /** Her XP and estimated minutes this week. `from` is the first day counted; not exact = a minimum. */
+  week?: { xp: number; minutes: number; exact: boolean; from: string } | null
 }
 
 const KEY = 'saathi.duo'
@@ -25,7 +27,8 @@ function cached(): Duo | null {
 
 const localDay = () => new Date().toLocaleDateString('en-CA')
 
-export function DuoCard() {
+/** Her Duolingo stats (cached for offline), shared by the Duolingo card and the weekly goal on Home. */
+export function useDuo(): { duo: Duo | null; stale: boolean } {
   const [duo, setDuo] = useState<Duo | null>(cached)
   const [stale, setStale] = useState(false)
 
@@ -45,6 +48,10 @@ export function DuoCard() {
       .catch(() => setStale(true))
   }, [])
 
+  return { duo, stale }
+}
+
+export function DuoCard({ duo, stale }: { duo: Duo | null; stale: boolean }) {
   if (!duo) return null
   // A cached "done today" from yesterday shouldn't read as today.
   const old = duo.today !== localDay()

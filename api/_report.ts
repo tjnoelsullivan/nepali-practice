@@ -14,6 +14,8 @@ export type Snapshot = {
   days: SyncedDay[]
   /** The daily goal in effect when the app synced. */
   goalMs: number
+  /** The shared weekly goal (Monday to Sunday) for each of them. Older apps don't send it. */
+  weekGoalMs?: number
   syncedAt: string // ISO time
 }
 
@@ -31,6 +33,8 @@ export type ReportSettings = {
   tz: string
   /** The recipient's Duolingo username, for a line about her own streak. Empty = off. */
   duoUser: string
+  /** Her Duolingo pace, used to turn XP into minutes. */
+  xpPerMin: number
 }
 
 export const DEFAULT_SETTINGS: ReportSettings = {
@@ -42,17 +46,49 @@ export const DEFAULT_SETTINGS: ReportSettings = {
   slot: 'evening',
   tz: 'America/New_York',
   duoUser: '',
+  xpPerMin: 8,
 }
 
+export const DEFAULT_WEEK_GOAL_MS = 5 * 3_600_000
+
 /** Her Duolingo day, as _duo.ts builds it (repeated here so this file stays free of network code). */
-export type DuoDayLike = { course: string; streak: number; practiced: boolean; xp: number | null; exact: boolean; since: string | null }
+export type DuoDayLike = {
+  course: string
+  streak: number
+  practiced: boolean
+  xp: number | null
+  exact: boolean
+  since: string | null
+  /** XP gained this week (Monday through the reported day). */
+  week?: DuoWeek | null
+}
 
-/** Rough Duolingo pace: a ~15 XP lesson takes about 4 minutes. Bonuses and XP boosts make this a guess. */
-export const XP_PER_MIN = 4
+/** Her XP so far this week. `from` is the first day Saathi has a baseline for; when it isn't Monday
+ * (or Monday's baseline was only taken partway through the day) the number is a minimum. */
+export type DuoWeek = { xp: number; exact: boolean; from: string }
 
-export function xpMinutes(xp: number): number {
-  const m = xp / XP_PER_MIN
+/** Default Duolingo pace. A lesson is ~15 XP (more with combo bonuses, double with XP boosts) and takes
+ * 2-3 minutes, so 8 XP a minute is closer than the first guess of 4. Adjustable in Library > Daily email. */
+export const XP_PER_MIN = 8
+export const XP_PACE_CHOICES = [4, 5, 6, 8, 10, 12, 15, 20]
+
+const pace = (rate?: number) => (rate && rate > 0 ? rate : XP_PER_MIN)
+
+/** Minutes for a day's XP, rounded for display. */
+export function xpMinutes(xp: number, rate?: number): number {
+  const m = xp / pace(rate)
   return m >= 15 ? Math.round(m / 5) * 5 : Math.max(1, Math.round(m))
+}
+
+/** Unrounded minutes, for adding up a week. */
+export const xpRawMinutes = (xp: number, rate?: number) => xp / pace(rate)
+
+/** "1.5" hours with one decimal (no unit). */
+export const hoursNum = (min: number) => String(Math.round(min / 6) / 10)
+
+/** Whole days left in the week after `date` (Sunday = 0), plus `date` itself when the day isn't over. */
+export function daysLeftInWeek(date: string, dayIsOver: boolean): number {
+  return 6 - weekday(date) + (dayIsOver ? 0 : 1)
 }
 
 export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
@@ -72,7 +108,7 @@ export function shiftDate(date: string, n: number): string {
 }
 
 /** 0 = Monday … 6 = Sunday. */
-function weekday(date: string): number {
+export function weekday(date: string): number {
   const [y, m, d] = date.split('-').map(Number)
   return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
 }
@@ -103,6 +139,9 @@ export function streakOn(days: Map<string, SyncedDay>, date: string, goalMs: num
 }
 
 const mins = (ms: number) => Math.round(ms / 60_000)
+
+/** Monday of the week that holds `date`. */
+export const mondayOf = (date: string) => shiftDate(date, -weekday(date))
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
@@ -171,6 +210,43 @@ export function buildReport(
   const weekMin = week.filter((k) => k <= date).reduce((n, k) => n + mins(progressMs(days.get(k))), 0)
   const weekLine = `This week: ${hoursText(weekMin)} of Nepali${weekMin >= 60 ? ` (${weekMin} min)` : ''}, ${weekGoalDays} goal day${weekGoalDays === 1 ? '' : 's'}.`
 
+  // The shared weekly goal: the same number of hours for each of them, Monday to Sunday.
+  const weekGoalMin = mins(snap?.weekGoalMs ?? DEFAULT_WEEK_GOAL_MS)
+  const goalH = hoursNum(weekGoalMin)
+  const left = daysLeftInWeek(date, dayIsOver)
+  const weekOver = left === 0
+  type Row = { name: string; min: number; atLeast: boolean; note: string }
+  const rows: Row[] = [{ name: who, min: weekMin, atLeast: false, note: '' }]
+  if (duo?.week) {
+    const w = duo.week
+    const fromMonday = w.from === monday
+    rows.push({
+      name: her,
+      min: Math.round(xpRawMinutes(w.xp, s.xpPerMin)),
+      atLeast: !w.exact,
+      note: fromMonday ? '' : ` since ${DAY_NAMES[weekday(w.from)]}`,
+    })
+  }
+  const rowLine = (r: Row) => {
+    const done = r.min >= weekGoalMin
+    const icon = done ? '✅' : weekOver ? '❌' : '⏳'
+    const amount = `${r.atLeast ? 'at least ' : r.name === who ? '' : 'about '}${hoursNum(r.min)} of ${goalH} hours`
+    return `${icon} ${r.name}: ${amount}${r.note} (${Math.min(999, Math.round((r.min / weekGoalMin) * 100))}%)`
+  }
+  const weekGoalLines = rows.map(rowLine)
+  const behind = rows.filter((r) => r.min < weekGoalMin)
+  let weekGoalNote: string
+  if (weekOver) {
+    weekGoalNote = behind.length === 0 ? (rows.length > 1 ? 'Week done: you both made it! 🎉' : 'Week done: goal met! 🎉') : 'That’s the week. A fresh one starts Monday.'
+  } else if (behind.length === 0) {
+    weekGoalNote = rows.length > 1 ? 'You’ve both hit this week’s goal already. 🎉' : 'Goal already met this week. 🎉'
+  } else {
+    const days = `${left} day${left === 1 ? '' : 's'} left`
+    const perDay = behind.map((r) => `${r.name} about ${Math.ceil((weekGoalMin - r.min) / left)} min a day`).join(', ')
+    weekGoalNote = `${days}${dayIsOver ? '' : ' including today'}. To get there: ${perDay}.`
+  }
+  const weekGoalHead = `Weekly goal · ${goalH} hours each`
+
   // If the app hasn't synced since before the day ended, say how fresh the numbers are.
   let fresh = ''
   if (!snap) {
@@ -190,7 +266,7 @@ export function buildReport(
     if (duo.practiced) {
       let amount = ''
       if (duo.xp !== null && duo.xp > 0) {
-        const m = xpMinutes(duo.xp)
+        const m = xpMinutes(duo.xp, s.xpPerMin)
         amount = duo.exact
           ? `: +${duo.xp} XP, about ${m} min`
           : `: at least +${duo.xp} XP${duo.since ? ` since ${timeIn(s.tz, new Date(duo.since))}` : ''}, about ${m}+ min`
@@ -210,12 +286,18 @@ export function buildReport(
 
   const hello = `Namaste ${who} and ${her}!`
   const intro = dayIsOver ? `Here's how ${dayName} went.` : `Here's today so far.`
-  const xpNote = duo?.xp ? `Duolingo time is estimated from XP, at about ${XP_PER_MIN} XP a minute (a typical lesson), so treat it as a rough guide.` : ''
+  const xpNote = duo?.xp || duo?.week?.xp
+    ? `${her}’s Duolingo time is estimated from XP, at about ${pace(s.xpPerMin)} XP a minute, so treat it as a rough guide. ${who} can adjust the pace in Library > Daily email.`
+    : ''
   const footer = `Sent every night by Saathi. ${who} can change or stop these emails in Library > Daily email.`
 
   const text = [
     hello,
     intro,
+    '',
+    weekGoalHead,
+    ...weekGoalLines,
+    weekGoalNote,
     '',
     `${who} · Nepali`,
     headline,
@@ -238,12 +320,20 @@ export function buildReport(
   const P = (t: string, style = 'margin:0 0 8px;font-size:15px') => `<p style="${style}">${esc(t)}</p>`
   const H = (t: string) => `<p style="margin:20px 0 6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#9a6a3a">${esc(t)}</p>`
   const MUTED = 'margin:0 0 8px;font-size:13px;color:#7a6a5a'
+  const bar = (f: number) => {
+    const pct = Math.max(0, Math.min(100, Math.round(f * 100)))
+    const color = f >= 1 ? '#3f9b5a' : '#e0a040'
+    return `<table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 10px"><tr>${pct > 0 ? `<td style="width:${pct}%;height:8px;background:${color};border-radius:4px 0 0 4px${pct === 100 ? ';border-radius:4px' : ''}"></td>` : ''}${pct < 100 ? `<td style="height:8px;background:#efe6da;border-radius:${pct > 0 ? '0 4px 4px 0' : '4px'}"></td>` : ''}</tr></table>`
+  }
   const cell = (k: string, i: number) =>
     `<td style="text-align:center;padding:4px 6px;font-size:13px;color:#7a6a5a">${LETTERS[i]}<br><span style="font-size:18px">${mark(k)}</span></td>`
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#faf5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#2b2118">
 <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:16px;padding:24px">
 ${P(hello, 'margin:0 0 4px;font-size:16px')}
 ${P(intro, 'margin:0;font-size:15px;color:#7a6a5a')}
+${H(weekGoalHead)}
+${rows.map((r, i) => P(weekGoalLines[i], 'margin:0 0 4px;font-size:15px;font-weight:600') + bar(r.min / weekGoalMin)).join('')}
+${P(weekGoalNote, MUTED)}
 ${H(`${who} · Nepali`)}
 ${P(headline, 'margin:0 0 6px;font-size:18px;font-weight:600;line-height:1.3')}
 ${details.length ? P(details.join(', '), MUTED) : ''}

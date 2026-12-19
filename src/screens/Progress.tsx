@@ -1,4 +1,4 @@
-import { bestStreak, currentStreak, dayPracticed, formatDuration, weekKeys } from '../core/activity'
+import { bestStreak, currentStreak, dayPracticed, formatDuration, weekKeys, weekProgressMs } from '../core/activity'
 import { usePrefs } from '../core/prefs'
 import { isDue, isKnown, isMastered } from '../core/schedule'
 import { useDays } from '../core/tracker'
@@ -14,7 +14,8 @@ export function Progress({ deck }: { deck: Deck }) {
   const mastered = cards.filter((c) => isMastered(c)).length
 
   const { days } = useDays()
-  const { goalMinutes: goal } = usePrefs()
+  const { goalMinutes: goal, weekGoalHours } = usePrefs()
+  const weekGoalMs = weekProgressMs(days, now)
   const thisWeek = weekKeys(now)
   const lastWeek = weekKeys(now, 1)
   const ms = (k: string) => days.get(k)?.activeMs ?? 0
@@ -62,6 +63,10 @@ export function Progress({ deck }: { deck: Deck }) {
         <p className="muted small">
           {daysPracticed} of 7 days practiced · goal of {goal} min reached on {goalDays} {goalDays === 1 ? 'day' : 'days'}
           {lastWeekMs > 0 ? ` · last week ${formatDuration(lastWeekMs)}` : ''}
+        </p>
+        <p className="muted small">
+          Weekly goal: {formatDuration(weekGoalMs)} of {weekGoalHours}h (practice plus listening)
+          {weekGoalMs >= weekGoalHours * 3_600_000 ? ' · reached ✓' : ''}
         </p>
         <p className="muted small">
           Only active time counts: the clock stops 30 seconds after your last tap, word or sound. Your streak grows on

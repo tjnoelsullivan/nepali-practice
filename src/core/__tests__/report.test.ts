@@ -59,4 +59,19 @@ describe('daily email', () => {
     const r = buildReport({ ...S, toName: '<b>x</b>' }, null, '2026-12-12', false)
     expect(r.html).not.toContain('<b>x</b>')
   })
+
+  it('tracks TJ toward the shared weekly goal', () => {
+    const days = [day('2026-12-14', 60), day('2026-12-15', 90, { listenMs: 30 * 60_000 })]
+    const r = buildReport(S, snap(days), '2026-12-15', true)
+    expect(r.text).toContain('Weekly goal · 5 hours each')
+    expect(r.text).toContain('⏳ TJ: 3 of 5 hours (60%)')
+    expect(r.text).toContain('5 days left. To get there: TJ about 24 min a day.')
+    expect(r.html).toContain('width:60%')
+    // A different goal synced from the app, and a finished week.
+    const done = buildReport(S, { ...snap(days), weekGoalMs: 3 * 3_600_000 }, '2026-12-20', true)
+    expect(done.text).toContain('✅ TJ: 3 of 3 hours (100%)')
+    expect(done.text).toContain('Week done: goal met!')
+    // A test email midday counts today as a day left.
+    expect(buildReport(S, snap(days), '2026-12-15', false).text).toContain('6 days left including today.')
+  })
 })

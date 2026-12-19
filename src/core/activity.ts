@@ -113,6 +113,11 @@ export function weekKeys(today: Date, weeksAgo = 0): string[] {
   return Array.from({ length: 7 }, (_, i) => dayKey(addDays(monday, i)))
 }
 
+/** Time toward the weekly goal (practice plus listening) in the week holding `today`. */
+export function weekProgressMs(days: Map<string, DayRecord>, today: Date): number {
+  return weekKeys(today).reduce((n, k) => n + goalProgressMs(days.get(k)), 0)
+}
+
 export function formatDuration(ms: number): string {
   const m = Math.floor(ms / 60_000)
   if (m < 60) return `${m}m`

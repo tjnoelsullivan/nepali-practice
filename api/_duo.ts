@@ -1,7 +1,7 @@
 // Chunu's Duolingo streak, from Duolingo's unofficial public profile feed (no API key, public profiles only).
 // Duolingo can change or block this feed at any time, so every caller treats it as optional.
 // Files starting with "_" are not routes.
-import { dateIn, shiftDate, type DuoDayLike } from './_report.js'
+import { dateIn, mondayOf, shiftDate, type DuoDayLike, type DuoWeek } from './_report.js'
 import { claimJson, getJson, setJson } from './_store.js'
 
 export type DuoStats = {
@@ -55,9 +55,22 @@ export type DuoDay = DuoDayLike
 type Start = { xp: number; at: string; midnight: boolean }
 const startKey = (user: string, date: string) => `duoStart:${user.toLowerCase()}:${date}`
 
+/** Baselines are kept 9 days so Monday's is still there on Sunday night for the weekly total. */
+const START_TTL = 9 * 86_400
+
 /** Remembers her XP the first time Saathi sees it on a day, so the day's gain can be worked out. */
 async function noteStart(s: DuoStats, date: string, midnight: boolean): Promise<void> {
-  await claimJson(startKey(s.username, date), { xp: s.totalXp, at: s.fetchedAt, midnight } satisfies Start)
+  await claimJson(startKey(s.username, date), { xp: s.totalXp, at: s.fetchedAt, midnight } satisfies Start, START_TTL)
+}
+
+/** Her XP from the start of the week holding `date` up to `totalXp`, from the earliest baseline Saathi has. */
+export async function duoWeek(username: string, date: string, totalXp: number): Promise<DuoWeek | null> {
+  const monday = mondayOf(date)
+  for (let d = monday; d <= date; d = shiftDate(d, 1)) {
+    const start = await getJson<Start>(startKey(username, d)).catch(() => null)
+    if (start) return { xp: Math.max(0, totalXp - start.xp), exact: d === monday && start.midnight, from: d }
+  }
+  return null
 }
 
 /**
@@ -71,6 +84,7 @@ export async function duoDay(username: string, date: string, closeDay: boolean):
   else await noteStart(s, date, false).catch(() => {})
   const xp = start ? Math.max(0, s.totalXp - start.xp) : null
   const { state, streak } = duoState(s, date)
+  const week = await duoWeek(s.username, date, s.totalXp).catch(() => null)
   return {
     course: s.course,
     streak: state === 'done' ? streak : closeDay ? 0 : streak,
@@ -78,6 +92,7 @@ export async function duoDay(username: string, date: string, closeDay: boolean):
     xp,
     exact: !!start?.midnight,
     since: start?.at ?? null,
+    week,
   }
 }
 
