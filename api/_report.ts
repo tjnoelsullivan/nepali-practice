@@ -35,6 +35,8 @@ export type ReportSettings = {
   duoUser: string
   /** Her Duolingo pace, used to turn XP into minutes. */
   xpPerMin: number
+  /** XP she earned on days Saathi has no record of (YYYY-MM-DD -> XP), added to her week. */
+  duoManual: Record<string, number>
 }
 
 export const DEFAULT_SETTINGS: ReportSettings = {
@@ -47,6 +49,8 @@ export const DEFAULT_SETTINGS: ReportSettings = {
   tz: 'America/New_York',
   duoUser: '',
   xpPerMin: 8,
+  // Monday 2026-12-14 fell before Saathi kept a week's worth of XP snapshots; TJ gave the number on 2026-12-18.
+  duoManual: { '2026-12-14': 827 },
 }
 
 export const DEFAULT_WEEK_GOAL_MS = 5 * 3_600_000
