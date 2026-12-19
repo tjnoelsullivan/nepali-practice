@@ -15,6 +15,12 @@ export type SessionOptions = {
   stats?: Map<string, { seen: number; correct: number }>
   /** Most "keep missing" sentences in one session. */
   maxStruggling?: number
+  /** Sentences marked very useful ('high') or not very useful ('low'). */
+  usefulness?: Map<string, 'high' | 'low'>
+  /** Fewest "very useful" sentences in one session, when there are that many to pick from. */
+  minUseful?: number
+  /** Most "not very useful" sentences in one session. */
+  maxNotUseful?: number
 }
 
 /** A sentence you keep missing: tried at least 4 times and right less than 40% of the time. */
@@ -32,6 +38,9 @@ const FAMILY_TAGS = new Set(['wife', 'mother-in-law', 'father-in-law', 'in-laws'
  * if nothing qualifies, the sentence with the fewest unknown items is used so a session never comes up empty.
  * Sentences you keep missing rank below the rest and get no extra pull from their many due words; at most
  * `maxStruggling` of them come up per session, so a few long ones can't take over practice.
+ * Sentences marked very useful get a boost worth one due word, and at least `minUseful` of them come up
+ * each session (when available). Sentences marked not very useful lose that much and are capped at
+ * `maxNotUseful` per session, so they still come up, just less.
  */
 export function buildSession(
   sentences: Sentence[],
@@ -46,7 +55,12 @@ export function buildSession(
   const lastSeen = opts.lastSeen ?? new Map()
   const stats = opts.stats ?? new Map()
   const maxStruggling = opts.maxStruggling ?? 2
+  const usefulness = opts.usefulness ?? new Map()
+  const minUseful = opts.minUseful ?? 2
+  const maxNotUseful = opts.maxNotUseful ?? 2
   let struggling = 0
+  let useful = 0
+  let notUseful = 0
 
   const covered = new Set<string>()
   const introduced = new Set<string>()
@@ -63,10 +77,13 @@ export function buildSession(
   }
   const anyEligible = sentences.some(eligible)
 
-  while (chosen.length < size && pool.size) {
+  const pick = (onlyUseful: boolean) => {
     let best: { s: Sentence; score: number; newIds: string[] } | null = null
     for (const id of pool) {
       const s = byId.get(id)!
+      const mark = usefulness.get(id)
+      if (onlyUseful && mark !== 'high') continue
+      if (mark === 'low' && notUseful >= maxNotUseful) continue
       const items = itemsOf(s)
       const newIds = items.filter((i) => !isKnown(cards.get(i)) && !introduced.has(i))
       const relaxed = chosen.length === 0 && !anyEligible
@@ -83,11 +100,22 @@ export function buildSession(
       const recent = seen && now.getTime() - seen.getTime() < 12 * 3600_000 ? 3 : 0
       const score =
         (relaxed ? -10 * newIds.length : 0) +
-        4 * dueHits + 1.5 * newIds.length + family + (s.verified ? 0.5 : 0) - recent - (hard ? 2 : 0) + jitter.get(id)!
+        4 * dueHits + 1.5 * newIds.length + family + (s.verified ? 0.5 : 0) - recent - (hard ? 2 : 0) +
+        (mark === 'high' ? 4 : mark === 'low' ? -4 : 0) + jitter.get(id)!
       if (!best || score > best.score) best = { s, score, newIds }
     }
+    return best
+  }
+
+  while (chosen.length < size && pool.size) {
+    // Save the last slots for very useful sentences if not enough have come up yet.
+    const mustUseful = minUseful - useful > 0 && size - chosen.length <= minUseful - useful
+    const best = (mustUseful && pick(true)) || pick(false)
     if (!best) break
     if (isStruggling(stats.get(best.s.id))) struggling++
+    const mark = usefulness.get(best.s.id)
+    if (mark === 'high') useful++
+    if (mark === 'low') notUseful++
     pool.delete(best.s.id)
     for (const i of itemsOf(best.s)) covered.add(i)
     for (const i of best.newIds) introduced.add(i)
