@@ -102,13 +102,19 @@ export function weekFromXpDays(days: XpDay[], monday: string, date: string): Duo
 }
 
 /** This week from Duolingo's own history if it answers, else from Saathi's daily baselines. */
-export async function duoWeekBest(s: DuoStats, date: string, tz: string, fresh = false): Promise<DuoWeek | null> {
+export async function duoWeekBest(
+  s: DuoStats,
+  date: string,
+  tz: string,
+  fresh = false,
+  manual: Record<string, number> = {},
+): Promise<DuoWeek | null> {
   const monday = mondayOf(date)
   try {
     return weekFromXpDays(await getXpDays(s, monday, date, tz, fresh), monday, date)
   } catch (e) {
     console.warn('xp history unavailable', e instanceof Error ? e.message : e)
-    return duoWeek(s.username, date, s.totalXp).catch(() => null)
+    return duoWeek(s.username, date, s.totalXp, manual).catch(() => null)
   }
 }
 
@@ -127,27 +133,48 @@ async function noteStart(s: DuoStats, date: string, midnight: boolean): Promise<
 }
 
 /** Her XP from the start of the week holding `date` up to `totalXp`, from the earliest baseline Saathi has. */
-export async function duoWeek(username: string, date: string, totalXp: number): Promise<DuoWeek | null> {
+export async function duoWeek(username: string, date: string, totalXp: number, manual: Record<string, number> = {}): Promise<DuoWeek | null> {
   const monday = mondayOf(date)
   for (let d = monday; d <= date; d = shiftDate(d, 1)) {
     const start = await getJson<Start>(startKey(username, d)).catch(() => null)
-    if (start) return { xp: Math.max(0, totalXp - start.xp), exact: d === monday && start.midnight, from: d }
+    if (!start) continue
+    // Keep the week's first baseline alive until the week is over (older ones were saved for only 4 days).
+    await setJson(startKey(username, d), start, START_TTL).catch(() => {})
+    return weekFromBaseline(monday, d, totalXp - start.xp, start.midnight, manual)
   }
   return null
+}
+
+/** The week from a baseline taken on `from`, plus XP entered by hand for the days before it. */
+export function weekFromBaseline(monday: string, from: string, gained: number, midnight: boolean, manual: Record<string, number>): DuoWeek {
+  let xp = Math.max(0, gained)
+  let covered = true
+  for (let k = monday; k < from; k = shiftDate(k, 1)) {
+    const extra = manual[k]
+    if (typeof extra === 'number' && extra >= 0) xp += extra
+    else covered = false
+  }
+  return { xp, exact: covered && midnight, from: covered ? monday : from }
 }
 
 /**
  * Her day on `date`. With `closeDay` (the nightly run after midnight) the current XP also becomes the
  * next day's baseline.
  */
-export async function duoDay(username: string, date: string, closeDay: boolean, tz = 'America/New_York'): Promise<DuoDay> {
+export async function duoDay(
+  username: string,
+  date: string,
+  closeDay: boolean,
+  tz = 'America/New_York',
+  manual: Record<string, number> = {},
+): Promise<DuoDay> {
   const s = await getDuo(username, true)
   const start = await getJson<Start>(startKey(s.username, date)).catch(() => null)
   if (closeDay) await noteStart(s, shiftDate(date, 1), true).catch(() => {})
   else await noteStart(s, date, false).catch(() => {})
   const xp = start ? Math.max(0, s.totalXp - start.xp) : null
   const { state, streak } = duoState(s, date)
-  const week = await duoWeekBest(s, date, tz, true)
+  const week = await duoWeekBest(s, date, tz, true, manual)
   // Duolingo's own numbers for the day, when it shares them, beat our baseline.
   let dayXp = xp
   let exact = !!start?.midnight

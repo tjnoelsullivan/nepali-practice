@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duoState, parseDuo, parseXpSummaries, weekFromXpDays } from '../../../api/_duo'
+import { duoState, parseDuo, parseXpSummaries, weekFromBaseline, weekFromXpDays } from '../../../api/_duo'
 import { buildReport, DEFAULT_SETTINGS, xpMinutes } from '../../../api/_report'
 
 // Trimmed from the real feed (2026-12-12).
@@ -101,5 +101,14 @@ describe('duolingo', () => {
     expect(r.subject).toContain('Chunu ✅ 35 min')
     expect(r.text).toContain('⏳ Chunu: 1 of 5 hours (20%)')
     expect(r.text).not.toContain('XP a minute')
+  })
+
+  it('adds XP entered by hand for days before the first baseline', () => {
+    const m = { '2026-12-14': 427 }
+    // Baseline at Tuesday midnight + Monday by hand = the whole week, exact.
+    expect(weekFromBaseline('2026-12-14', '2026-12-15', 600, true, m)).toEqual({ xp: 1027, exact: true, from: '2026-12-14' })
+    // Baseline only from Wednesday: Monday added, Tuesday still missing, so a minimum since Wednesday.
+    expect(weekFromBaseline('2026-12-14', '2026-12-16', 600, true, m)).toEqual({ xp: 1027, exact: false, from: '2026-12-16' })
+    expect(weekFromBaseline('2026-12-14', '2026-12-14', 600, true, m)).toEqual({ xp: 600, exact: true, from: '2026-12-14' })
   })
 })

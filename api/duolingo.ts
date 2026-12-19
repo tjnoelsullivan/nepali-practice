@@ -18,7 +18,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const stats = await getDuo(settings.duoUser, fresh, settings.tz)
     const today = dateIn(settings.tz, new Date())
-    const w = await duoWeekBest(stats, today, settings.tz, fresh)
+    const w = await duoWeekBest(stats, today, settings.tz, fresh, settings.duoManual)
     const week = w && { ...w, real: w.minutes !== undefined, minutes: w.minutes ?? Math.round(xpRawMinutes(w.xp, settings.xpPerMin)) }
     return json({ name: settings.toName || 'Chunu', stats, today, ...duoState(stats, today), week })
   } catch (e) {
