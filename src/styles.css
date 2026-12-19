@@ -1338,3 +1338,44 @@ button {
 .verb-drill .btn-row {
   scroll-margin-bottom: calc(110px + var(--safe-bottom));
 }
+
+/* Shared weekly goal on Home */
+.wg-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wg-row {
+  margin: 10px 0 0;
+}
+.wg-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+}
+.wg-name {
+  font-weight: 600;
+}
+.wg-amount small {
+  color: var(--muted);
+}
+.wg-track {
+  height: 8px;
+  margin: 6px 0 0;
+  border-radius: 999px;
+  background: rgba(255, 247, 234, 0.12);
+  overflow: hidden;
+}
+.wg-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sun);
+  transition: width 0.6s ease;
+}
+.wg-row.done .wg-fill {
+  background: var(--flag-green);
+}
+.wg-note {
+  margin: 4px 0 0;
+}

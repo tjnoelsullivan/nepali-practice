@@ -21,7 +21,7 @@ export async function syncProgress(opts: { urgent?: boolean; force?: boolean } =
   await api('/api/progress', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ days, goalMs: getPrefs().goalMinutes * 60_000 }),
+    body: JSON.stringify({ days, goalMs: getPrefs().goalMinutes * 60_000, weekGoalMs: getPrefs().weekGoalHours * 3_600_000 }),
     keepalive: !!opts.urgent,
   })
 }

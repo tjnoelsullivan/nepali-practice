@@ -1,11 +1,13 @@
 // Chunu's Duolingo streak, from Duolingo's unofficial public profile feed (no API key, public profiles only).
 // Duolingo can change or block this feed at any time, so every caller treats it as optional.
 // Files starting with "_" are not routes.
-import { dateIn, shiftDate, type DuoDayLike } from './_report.js'
+import { dateIn, mondayOf, shiftDate, type DuoDayLike, type DuoWeek } from './_report.js'
 import { claimJson, getJson, setJson } from './_store.js'
 
 export type DuoStats = {
   username: string
+  /** Duolingo's numeric user id, needed for the daily XP history. */
+  id?: number
   streak: number
   totalXp: number
   /** The current course, e.g. "Spanish". */
@@ -28,6 +30,7 @@ export function parseDuo(body: unknown, fetchedAt = new Date().toISOString()): D
   const end = typeof sd?.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sd.endDate) ? sd.endDate : null
   return {
     username: u.username,
+    id: typeof u.id === 'number' ? u.id : undefined,
     streak: typeof u.streak === 'number' ? u.streak : 0,
     totalXp: typeof u.totalXp === 'number' ? u.totalXp : 0,
     course: typeof current?.title === 'string' ? current.title : 'Duolingo',
@@ -49,35 +52,123 @@ export function duoState(s: DuoStats, date: string): { state: 'done' | 'pending'
   return { state: 'lost', streak: 0 }
 }
 
+/** One day of Duolingo's own history: XP gained and, when Duolingo reports it, real lesson time. */
+export type XpDay = { date: string; xp: number; sessions: number | null; seconds: number | null }
+
+/** Pulls days out of Duolingo's xp_summaries feed. Dates come back as epoch seconds around local
+ * midnight; noon is added so either local or UTC midnight lands on the right calendar day. */
+export function parseXpSummaries(body: unknown, tz: string): XpDay[] {
+  const list = (body as { summaries?: unknown[] } | null)?.summaries
+  if (!Array.isArray(list)) return []
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
+  return list
+    .map((x) => x as Record<string, unknown>)
+    .filter((x) => num(x.date) !== null)
+    .map((x) => ({
+      date: dateIn(tz, new Date((x.date as number) * 1000 + 12 * 3_600_000)),
+      xp: num(x.gainedXp) ?? 0,
+      sessions: num(x.numSessions),
+      seconds: num(x.totalSessionTime),
+    }))
+}
+
+/** Her daily XP history from Duolingo, `from`..`to` inclusive (YYYY-MM-DD in `tz`). Cached 15 minutes.
+ * Throws if Duolingo refuses (the feed is unofficial), so callers fall back to Saathi's own baselines. */
+export async function getXpDays(s: DuoStats, from: string, to: string, tz: string, fresh = false): Promise<XpDay[]> {
+  if (!s.id) throw new Error('duo-no-id')
+  const cacheKey = `duoXp:${s.id}:${from}:${to}`
+  if (!fresh) {
+    const cached = await getJson<XpDay[]>(cacheKey).catch(() => null)
+    if (cached) return cached
+  }
+  const url = `https://www.duolingo.com/2017-06-30/users/${s.id}/xp_summaries?startDate=${from}&endDate=${to}&timezone=${encodeURIComponent(tz)}`
+  const r = await fetch(url, {
+    headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Saathi/1.0)' },
+    signal: AbortSignal.timeout(6000),
+  })
+  if (!r.ok) throw new Error(`duo-xp-${r.status}`)
+  const days = parseXpSummaries(await r.json(), tz).filter((d) => d.date >= from && d.date <= to)
+  await setJson(cacheKey, days, CACHE_SECONDS).catch(() => {})
+  return days
+}
+
+/** The week so far from Duolingo's history: exact from Monday. Real minutes when every day with XP has a time. */
+export function weekFromXpDays(days: XpDay[], monday: string, date: string): DuoWeek {
+  const inWeek = days.filter((d) => d.date >= monday && d.date <= date)
+  const xp = inWeek.reduce((n, d) => n + d.xp, 0)
+  const timed = inWeek.every((d) => d.xp === 0 || (d.seconds ?? 0) > 0)
+  const seconds = inWeek.reduce((n, d) => n + (d.seconds ?? 0), 0)
+  return { xp, exact: true, from: monday, ...(timed && seconds > 0 ? { minutes: Math.round(seconds / 60) } : {}) }
+}
+
+/** This week from Duolingo's own history if it answers, else from Saathi's daily baselines. */
+export async function duoWeekBest(s: DuoStats, date: string, tz: string, fresh = false): Promise<DuoWeek | null> {
+  const monday = mondayOf(date)
+  try {
+    return weekFromXpDays(await getXpDays(s, monday, date, tz, fresh), monday, date)
+  } catch (e) {
+    console.warn('xp history unavailable', e instanceof Error ? e.message : e)
+    return duoWeek(s.username, date, s.totalXp).catch(() => null)
+  }
+}
+
 /** Her day for the nightly email (see DuoDayLike in _report.ts). */
 export type DuoDay = DuoDayLike
 
 type Start = { xp: number; at: string; midnight: boolean }
 const startKey = (user: string, date: string) => `duoStart:${user.toLowerCase()}:${date}`
 
+/** Baselines are kept 9 days so Monday's is still there on Sunday night for the weekly total. */
+const START_TTL = 9 * 86_400
+
 /** Remembers her XP the first time Saathi sees it on a day, so the day's gain can be worked out. */
 async function noteStart(s: DuoStats, date: string, midnight: boolean): Promise<void> {
-  await claimJson(startKey(s.username, date), { xp: s.totalXp, at: s.fetchedAt, midnight } satisfies Start)
+  await claimJson(startKey(s.username, date), { xp: s.totalXp, at: s.fetchedAt, midnight } satisfies Start, START_TTL)
+}
+
+/** Her XP from the start of the week holding `date` up to `totalXp`, from the earliest baseline Saathi has. */
+export async function duoWeek(username: string, date: string, totalXp: number): Promise<DuoWeek | null> {
+  const monday = mondayOf(date)
+  for (let d = monday; d <= date; d = shiftDate(d, 1)) {
+    const start = await getJson<Start>(startKey(username, d)).catch(() => null)
+    if (start) return { xp: Math.max(0, totalXp - start.xp), exact: d === monday && start.midnight, from: d }
+  }
+  return null
 }
 
 /**
  * Her day on `date`. With `closeDay` (the nightly run after midnight) the current XP also becomes the
  * next day's baseline.
  */
-export async function duoDay(username: string, date: string, closeDay: boolean): Promise<DuoDay> {
+export async function duoDay(username: string, date: string, closeDay: boolean, tz = 'America/New_York'): Promise<DuoDay> {
   const s = await getDuo(username, true)
   const start = await getJson<Start>(startKey(s.username, date)).catch(() => null)
   if (closeDay) await noteStart(s, shiftDate(date, 1), true).catch(() => {})
   else await noteStart(s, date, false).catch(() => {})
   const xp = start ? Math.max(0, s.totalXp - start.xp) : null
   const { state, streak } = duoState(s, date)
+  const week = await duoWeekBest(s, date, tz, true)
+  // Duolingo's own numbers for the day, when it shares them, beat our baseline.
+  let dayXp = xp
+  let exact = !!start?.midnight
+  let minutes: number | undefined
+  try {
+    const d = (await getXpDays(s, mondayOf(date), date, tz)).find((x) => x.date === date)
+    dayXp = d?.xp ?? 0
+    exact = true
+    if (d && d.xp > 0 && (d.seconds ?? 0) > 0) minutes = Math.max(1, Math.round(d.seconds! / 60))
+  } catch {
+    /* keep the baseline numbers */
+  }
   return {
     course: s.course,
     streak: state === 'done' ? streak : closeDay ? 0 : streak,
-    practiced: state === 'done' || (xp ?? 0) > 0,
-    xp,
-    exact: !!start?.midnight,
+    practiced: state === 'done' || (dayXp ?? 0) > 0,
+    xp: dayXp,
+    exact,
+    minutes,
     since: start?.at ?? null,
+    week,
   }
 }
 

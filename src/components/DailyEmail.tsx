@@ -3,7 +3,19 @@ import { setPrefs } from '../core/prefs'
 import { syncProgress } from '../core/sync'
 import { api, ApiError } from '../voice/api'
 
-type Settings = { enabled: boolean; to: string; toName: string; learner: string; slot: 'morning' | 'evening'; duoUser: string; me: string }
+type Settings = {
+  enabled: boolean
+  to: string
+  toName: string
+  learner: string
+  slot: 'morning' | 'evening'
+  duoUser: string
+  me: string
+  xpPerMin?: number
+}
+
+// Same list as XP_PACE_CHOICES in api/_report.ts.
+const PACES = [4, 5, 6, 8, 10, 12, 15, 20]
 type Status = {
   settings: Settings
   mail: boolean
@@ -61,6 +73,7 @@ export function DailyEmail() {
   }, [])
 
   if (!s) return null
+  const pace = s.xpPerMin ?? 8
   const edit = (patch: Partial<Settings>) => {
     setS({ ...s, ...patch })
     setDirty(true)
@@ -111,8 +124,8 @@ export function DailyEmail() {
     <section className="card settings">
       <h2>Daily email</h2>
       <p className="muted small">
-        One email to you and {s.toName || 'Chunu'} each night: your Nepali practice and hours this week, and their Duolingo, with time
-        estimated from XP.
+        One email to you and {s.toName || 'Chunu'} each night: how you’re both doing on the weekly goal, your Nepali practice, and their
+        Duolingo, with time estimated from XP.
       </p>
 
       <label className="setting">
@@ -184,6 +197,32 @@ export function DailyEmail() {
           />
         </div>
       </div>
+
+      {s.duoUser && (
+        <div className="setting">
+          <span>
+            Their Duolingo pace
+            <small className="muted">XP per minute, to turn XP into time. Raise it if their time looks too high.</small>
+          </span>
+          <div className="stepper">
+            <button
+              aria-label="Fewer XP per minute"
+              disabled={pace <= PACES[0]}
+              onClick={() => edit({ xpPerMin: [...PACES].reverse().find((p) => p < pace) ?? PACES[0] })}
+            >
+              −
+            </button>
+            <strong>{pace} XP</strong>
+            <button
+              aria-label="More XP per minute"
+              disabled={pace >= PACES[PACES.length - 1]}
+              onClick={() => edit({ xpPerMin: PACES.find((p) => p > pace) ?? PACES[PACES.length - 1] })}
+            >
+              +
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="btn-row">
         <button className="cta small-cta" disabled={busy || !dirty} onClick={() => void save()}>

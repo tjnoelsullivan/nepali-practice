@@ -1,8 +1,9 @@
-import { DuoCard } from "../components/DuoCard";
+import { DuoCard, useDuo } from "../components/DuoCard";
 import { GoalRing } from "../components/GoalRing";
 import { InstallHint } from "../components/InstallHint";
 import { OnTrack } from "../components/OnTrack";
-import { currentStreak, dayKey, goalProgressMs } from "../core/activity";
+import { WeekGoal } from "../components/WeekGoal";
+import { currentStreak, dayKey, goalProgressMs, weekProgressMs } from "../core/activity";
 import { usePrefs } from "../core/prefs";
 import { isDue } from "../core/schedule";
 import { useDays } from "../core/tracker";
@@ -20,7 +21,8 @@ export function Home({ deck, onStart }: { deck: Deck; onStart: () => void }) {
   const now = new Date();
   const due = [...deck.cards.values()].filter((c) => isDue(c, now)).length;
   const { days } = useDays();
-  const { goalMinutes: goal } = usePrefs();
+  const { goalMinutes: goal, weekGoalHours } = usePrefs();
+  const { duo, stale } = useDuo();
   const today = days.get(dayKey(now));
   const streak = currentStreak(days, now, goal * 60_000);
   const minutesToday = Math.floor(goalProgressMs(today) / 60_000);
@@ -83,9 +85,11 @@ export function Home({ deck, onStart }: { deck: Deck; onStart: () => void }) {
         </svg>
       </button>
 
+      <WeekGoal myMs={weekProgressMs(days, now)} goalHours={weekGoalHours} duo={duo} now={now} />
+
       <OnTrack deck={deck} />
 
-      <DuoCard />
+      <DuoCard duo={duo} stale={stale} />
 
       <section className="card">
         <h2>Today</h2>
