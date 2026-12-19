@@ -50,7 +50,7 @@ export const DEFAULT_SETTINGS: ReportSettings = {
   duoUser: '',
   xpPerMin: 8,
   // Monday 2026-12-14 fell before Saathi kept a week's worth of XP snapshots; TJ gave the number on 2026-12-18.
-  duoManual: { '2026-12-14': 427 },
+  duoManual: { '2026-12-14': 827 },
 }
 
 export const DEFAULT_WEEK_GOAL_MS = 5 * 3_600_000
