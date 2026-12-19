@@ -12,7 +12,7 @@ export type Duo = {
   streak: number
   stats: { course: string; totalXp: number; fetchedAt: string }
   /** Her XP and estimated minutes this week. `from` is the first day counted; not exact = a minimum. */
-  week?: { xp: number; minutes: number; exact: boolean; from: string } | null
+  week?: { xp: number; minutes: number; real?: boolean; exact: boolean; from: string } | null
 }
 
 const KEY = 'saathi.duo'

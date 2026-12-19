@@ -37,7 +37,7 @@ export function WeekGoal({ myMs, goalHours, duo, now }: { myMs: number; goalHour
   // A cached answer from an earlier week doesn't count toward this one.
   const w = duo?.week && duo.week.from >= keys[0] ? duo.week : null
   const herNote = w
-    ? [w.exact ? 'estimated from Duolingo XP' : 'at least, estimated from XP', w.from !== keys[0] ? `since ${DAY_NAMES[keys.indexOf(w.from)] ?? w.from}` : '']
+    ? [w.real ? 'Duolingo lesson time' : w.exact ? 'estimated from Duolingo XP' : 'at least, estimated from XP', w.from !== keys[0] ? `since ${DAY_NAMES[keys.indexOf(w.from)] ?? w.from}` : '']
         .filter(Boolean)
         .join(' ')
     : ''

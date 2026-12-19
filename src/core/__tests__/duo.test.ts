@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duoState, parseDuo } from '../../../api/_duo'
+import { duoState, parseDuo, parseXpSummaries, weekFromXpDays } from '../../../api/_duo'
 import { buildReport, DEFAULT_SETTINGS, xpMinutes } from '../../../api/_report'
 
 // Trimmed from the real feed (2026-12-12).
@@ -74,5 +74,32 @@ describe('duolingo', () => {
     const mid = buildReport(S, null, '2026-12-17', true, { ...base, week: { xp: 2400, exact: false, from: '2026-12-16' } })
     expect(mid.text).toContain('✅ Chunu: at least 5 of 5 hours since Wednesday (100%)')
     expect(mid.text).toContain('3 days left. To get there: TJ about 100 min a day.')
+  })
+
+  it('reads Duolingo\'s daily XP history and builds the week from Monday', () => {
+    // 2026-12-14 00:00 New York = 05:00 UTC.
+    const mon = Date.UTC(2026, 11, 14, 5) / 1000
+    const body = {
+      summaries: [
+        { date: mon, gainedXp: 120, numSessions: 6, totalSessionTime: 1500 },
+        { date: mon + 86_400, gainedXp: 0, numSessions: 0, totalSessionTime: 0 },
+        { date: mon + 2 * 86_400, gainedXp: 200, numSessions: 9, totalSessionTime: 2100 },
+      ],
+    }
+    const days = parseXpSummaries(body, 'America/New_York')
+    expect(days.map((d) => d.date)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16'])
+    expect(weekFromXpDays(days, '2026-12-14', '2026-12-16')).toEqual({ xp: 320, exact: true, from: '2026-12-14', minutes: 60 })
+    // No session times: XP only, so the email estimates.
+    const noTime = days.map((d) => ({ ...d, seconds: null }))
+    expect(weekFromXpDays(noTime, '2026-12-14', '2026-12-16')).toEqual({ xp: 320, exact: true, from: '2026-12-14' })
+    expect(parseXpSummaries({}, 'America/New_York')).toEqual([])
+  })
+
+  it('uses Duolingo\'s real lesson time when it has it', () => {
+    const r = buildReport(S, null, '2026-12-16', true, { ...base, minutes: 35, week: { xp: 320, exact: true, from: '2026-12-14', minutes: 60 } })
+    expect(r.text).toContain('on Wednesday: 35 min, +120 XP.')
+    expect(r.subject).toContain('Chunu ✅ 35 min')
+    expect(r.text).toContain('⏳ Chunu: 1 of 5 hours (20%)')
+    expect(r.text).not.toContain('XP a minute')
   })
 })

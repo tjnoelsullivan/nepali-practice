@@ -59,13 +59,15 @@ export type DuoDayLike = {
   xp: number | null
   exact: boolean
   since: string | null
+  /** Real lesson minutes from Duolingo, when it reports them. Otherwise estimated from XP. */
+  minutes?: number
   /** XP gained this week (Monday through the reported day). */
   week?: DuoWeek | null
 }
 
 /** Her XP so far this week. `from` is the first day Saathi has a baseline for; when it isn't Monday
  * (or Monday's baseline was only taken partway through the day) the number is a minimum. */
-export type DuoWeek = { xp: number; exact: boolean; from: string }
+export type DuoWeek = { xp: number; exact: boolean; from: string; minutes?: number }
 
 /** Default Duolingo pace. A lesson is ~15 XP (more with combo bonuses, double with XP boosts) and takes
  * 2-3 minutes, so 8 XP a minute is closer than the first guess of 4. Adjustable in Library > Daily email. */
@@ -215,22 +217,23 @@ export function buildReport(
   const goalH = hoursNum(weekGoalMin)
   const left = daysLeftInWeek(date, dayIsOver)
   const weekOver = left === 0
-  type Row = { name: string; min: number; atLeast: boolean; note: string }
-  const rows: Row[] = [{ name: who, min: weekMin, atLeast: false, note: '' }]
+  type Row = { name: string; min: number; atLeast: boolean; note: string; real?: boolean }
+  const rows: Row[] = [{ name: who, min: weekMin, atLeast: false, note: '', real: true }]
   if (duo?.week) {
     const w = duo.week
     const fromMonday = w.from === monday
     rows.push({
       name: her,
-      min: Math.round(xpRawMinutes(w.xp, s.xpPerMin)),
+      min: w.minutes ?? Math.round(xpRawMinutes(w.xp, s.xpPerMin)),
       atLeast: !w.exact,
+      real: w.minutes !== undefined,
       note: fromMonday ? '' : ` since ${DAY_NAMES[weekday(w.from)]}`,
     })
   }
   const rowLine = (r: Row) => {
     const done = r.min >= weekGoalMin
     const icon = done ? '✅' : weekOver ? '❌' : '⏳'
-    const amount = `${r.atLeast ? 'at least ' : r.name === who ? '' : 'about '}${hoursNum(r.min)} of ${goalH} hours`
+    const amount = `${r.atLeast ? 'at least ' : r.real ? '' : 'about '}${hoursNum(r.min)} of ${goalH} hours`
     return `${icon} ${r.name}: ${amount}${r.note} (${Math.min(999, Math.round((r.min / weekGoalMin) * 100))}%)`
   }
   const weekGoalLines = rows.map(rowLine)
@@ -266,11 +269,14 @@ export function buildReport(
     if (duo.practiced) {
       let amount = ''
       if (duo.xp !== null && duo.xp > 0) {
-        const m = xpMinutes(duo.xp, s.xpPerMin)
-        amount = duo.exact
+        const real = duo.minutes !== undefined
+        const m = duo.minutes ?? xpMinutes(duo.xp, s.xpPerMin)
+        amount = real
+          ? `: ${m} min, +${duo.xp} XP`
+          : duo.exact
           ? `: +${duo.xp} XP, about ${m} min`
           : `: at least +${duo.xp} XP${duo.since ? ` since ${timeIn(s.tz, new Date(duo.since))}` : ''}, about ${m}+ min`
-        duoSubject = `${her} ✅ ~${m} min`
+        duoSubject = `${her} ✅ ${real ? '' : '~'}${m} min`
       } else duoSubject = `${her} ✅`
       duoLines.push(`✅ ${her} practiced ${lang} on Duolingo ${when}${amount}.`)
     } else {
@@ -286,7 +292,8 @@ export function buildReport(
 
   const hello = `Namaste ${who} and ${her}!`
   const intro = dayIsOver ? `Here's how ${dayName} went.` : `Here's today so far.`
-  const xpNote = duo?.xp || duo?.week?.xp
+  const estimated = (!!duo?.xp && duo.minutes === undefined) || (!!duo?.week?.xp && duo.week.minutes === undefined)
+  const xpNote = estimated
     ? `${her}’s Duolingo time is estimated from XP, at about ${pace(s.xpPerMin)} XP a minute, so treat it as a rough guide. ${who} can adjust the pace in Library > Daily email.`
     : ''
   const footer = `Sent every night by Saathi. ${who} can change or stop these emails in Library > Daily email.`

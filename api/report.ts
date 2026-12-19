@@ -26,7 +26,7 @@ async function send(settings: ReportSettings, date: string, dayIsOver: boolean, 
   let duo: DuoDay | null = null
   if (settings.duoUser) {
     try {
-      duo = await duoDay(settings.duoUser, date, dayIsOver)
+      duo = await duoDay(settings.duoUser, date, dayIsOver, settings.tz)
     } catch (e) {
       console.warn('duolingo unavailable', e)
     }

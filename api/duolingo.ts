@@ -1,9 +1,10 @@
 // Chunu's Duolingo streak for the Home card.
 //   GET /api/duolingo   { off: true } when no username is saved, else { name, stats, today, state, streak, week }.
-//   week: { xp, minutes, exact, from } her XP since Monday (or the first day of the week Saathi saw), or null.
+//   week: { xp, minutes, real, exact, from } her week so far: from Duolingo's daily history when it answers
+//   (real = Duolingo's own lesson time), else from Saathi's baselines (minimum, since `from`). Null if neither.
 //   ?fresh=1 skips the 15-minute cache.
 import { denied, json } from './_shared.js'
-import { duoState, duoWeek, getDuo } from './_duo.js'
+import { duoState, duoWeekBest, getDuo } from './_duo.js'
 import { dateIn, DEFAULT_SETTINGS, xpRawMinutes, type ReportSettings } from './_report.js'
 import { getJson, storeConfigured } from './_store.js'
 
@@ -17,8 +18,8 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const stats = await getDuo(settings.duoUser, fresh, settings.tz)
     const today = dateIn(settings.tz, new Date())
-    const w = await duoWeek(stats.username, today, stats.totalXp).catch(() => null)
-    const week = w && { ...w, minutes: Math.round(xpRawMinutes(w.xp, settings.xpPerMin)) }
+    const w = await duoWeekBest(stats, today, settings.tz, fresh)
+    const week = w && { ...w, real: w.minutes !== undefined, minutes: w.minutes ?? Math.round(xpRawMinutes(w.xp, settings.xpPerMin)) }
     return json({ name: settings.toName || 'Chunu', stats, today, ...duoState(stats, today), week })
   } catch (e) {
     const code = e instanceof Error ? e.message : 'duo-failed'
