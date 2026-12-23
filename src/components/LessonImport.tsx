@@ -10,7 +10,7 @@ import { explainError } from '../voice/api'
 type State =
   | { step: 'idle' }
   | { step: 'reading'; name: string }
-  | { step: 'asking'; name: string; slides: number; started: number }
+  | { step: 'asking'; name: string; slides: number; started: number; done: number; parts: number }
   | { step: 'preview'; draft: LessonDraft; chosen: Set<string> }
   | { step: 'saving' }
   | { step: 'done'; added: number; title: string }
@@ -38,8 +38,10 @@ export function LessonImport({ deck }: { deck: Deck }) {
       setState({ step: 'reading', name: file.name })
       const slides = await extractSlides(file)
       if (!slides.length) throw new Error('No text found in this file.')
-      setState({ step: 'asking', name: file.name, slides: slides.length, started: Date.now() })
-      const res = await requestLesson(file, slides, { items: [...deck.items.values()] })
+      setState({ step: 'asking', name: file.name, slides: slides.length, started: Date.now(), done: 0, parts: 1 })
+      const res = await requestLesson(file, slides, { items: [...deck.items.values()] }, (done, parts) =>
+        setState((s) => (s.step === 'asking' ? { ...s, done, parts } : s)),
+      )
       const draft = buildDraft(res, file.name, { items: deck.items, sentences: deck.allSentences })
       const chosen = new Set(draft.sentences.filter((s) => !draft.duplicates.has(s.id)).map((s) => s.id))
       setState({ step: 'preview', draft, chosen })
@@ -132,7 +134,10 @@ export function LessonImport({ deck }: { deck: Deck }) {
           <p className="muted">
             Turning {state.slides} slides into sentences… {Math.round((Date.now() - state.started) / 1000)}s
             <br />
-            <small>This usually takes one to three minutes. Keep the app open.</small>
+            <small>
+              {state.parts > 1 && `This is a long lesson, so it's done in ${state.parts} parts (${state.done} ready). `}
+              This usually takes one to three minutes. Keep the app open.
+            </small>
           </p>
         </div>
       ) : state.step === 'saving' ? (
