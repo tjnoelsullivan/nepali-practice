@@ -1,5 +1,6 @@
 // Turns the text of a tutor's slide deck into practice sentences.
-// POST /api/ingest  { fileName, slides: string[][], known: { items, grammar } }
+// POST /api/ingest  { fileName, slides: string[][], part?: { from, to, family }, known: { items, grammar } }
+// With `part`, all slides are read for context but only slides from..to-1 become sentences.
 // Returns sentences split into chunks (romanized Nepali in TJ's spelling, English gloss,
 // Devanagari for the voice), any new words and grammar, and questions for the tutor.
 import Anthropic from '@anthropic-ai/sdk'
@@ -79,6 +80,7 @@ let client: Anthropic | null = null
 type Body = {
   fileName?: string
   slides: string[][]
+  part?: { from: number; to: number; family: boolean }
   known?: { items?: { id: string; np: string; en: string }[]; grammar?: { id: string; pattern: string }[] }
 }
 
@@ -97,13 +99,24 @@ export async function POST(request: Request): Promise<Response> {
   const slidesText = b.slides
     .map((lines, i) => `--- Slide ${i + 1}\n${(Array.isArray(lines) ? lines : []).map((l) => String(l)).join('\n')}`)
     .join('\n')
-    .slice(0, 60_000)
+    .slice(0, 200_000)
   const known = b.known ?? {}
   const knownText =
     'KNOWN ITEMS (id | np | en):\n' +
     (known.items ?? []).slice(0, 1500).map((i) => `${i.id} | ${i.np} | ${i.en}`).join('\n') +
     '\n\nKNOWN GRAMMAR (id | pattern):\n' +
     (known.grammar ?? []).slice(0, 400).map((g) => `${g.id} | ${g.pattern}`).join('\n')
+
+  const { from, to, family } = b.part ?? { from: 0, to: b.slides.length, family: true }
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to > b.slides.length)
+    return json({ error: 'bad-request' }, 400)
+  const partText =
+    from === 0 && to === b.slides.length
+      ? ''
+      : `\n\nTHIS REQUEST: the lesson is long, so it is prepared in parts. Read all the slides for context, but write slide sentences, newItems, newGrammar and questions only for slides ${from + 1} to ${to}. Other requests cover the other slides.` +
+        (family
+          ? ' Also write the family sentences (rule 2) for the whole lesson.'
+          : ' Do not write family sentences (rule 2); another request writes them.')
 
   client ??= new Anthropic()
   try {
@@ -114,7 +127,7 @@ export async function POST(request: Request): Promise<Response> {
       messages: [
         {
           role: 'user',
-          content: `${knownText}\n\nLESSON FILE: ${String(b.fileName ?? 'lesson').slice(0, 120)}\n\n${slidesText}`,
+          content: `${knownText}\n\nLESSON FILE: ${String(b.fileName ?? 'lesson').slice(0, 120)}\n\n${slidesText}${partText}`,
         },
       ],
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },

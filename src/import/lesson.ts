@@ -4,6 +4,7 @@ import { normalize } from '../core/grade'
 import type { Chunk, Item, Sentence } from '../core/types'
 import { sentenceNepali } from '../core/types'
 import { api } from '../voice/api'
+import { mergeResults, planParts, runParts, type Part } from './parts'
 
 export type IngestChunk = { np: string; en: string; dev: string; itemId: string }
 export type IngestSentence = {
@@ -41,26 +42,41 @@ const cleanId = (prefix: 'w:' | 'g:', id: string) => {
   return body ? prefix + body : ''
 }
 
-export async function requestLesson(file: File, slides: string[][], known: { items: Item[] }): Promise<IngestResult> {
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 5 * 60_000)
+export async function requestLesson(
+  file: File,
+  slides: string[][],
+  known: { items: Item[] },
+  onProgress?: (done: number, total: number) => void,
+): Promise<IngestResult> {
+  const stop = new AbortController()
+  const ask = async (part: Part): Promise<IngestResult> => {
+    // A little longer than the server's own 5-minute limit, so its answer arrives first.
+    const timer = setTimeout(() => stop.abort(), 5.5 * 60_000)
+    try {
+      const r = await api('/api/ingest', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        signal: stop.signal,
+        body: JSON.stringify({
+          fileName: file.name,
+          slides,
+          part,
+          known: {
+            items: known.items.filter((i) => i.kind === 'word').map(({ id, np, en }) => ({ id, np, en })),
+            grammar: known.items.filter((i) => i.kind === 'grammar').map(({ id, np }) => ({ id, pattern: np })),
+          },
+        }),
+      })
+      return (await r.json()) as IngestResult
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   try {
-    const r = await api('/api/ingest', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: ctl.signal,
-      body: JSON.stringify({
-        fileName: file.name,
-        slides,
-        known: {
-          items: known.items.filter((i) => i.kind === 'word').map(({ id, np, en }) => ({ id, np, en })),
-          grammar: known.items.filter((i) => i.kind === 'grammar').map(({ id, np }) => ({ id, pattern: np })),
-        },
-      }),
-    })
-    return (await r.json()) as IngestResult
-  } finally {
-    clearTimeout(timer)
+    return mergeResults(await runParts(planParts(slides), ask, onProgress))
+  } catch (e) {
+    stop.abort() // the other parts are no use without this one
+    throw e
   }
 }
 
